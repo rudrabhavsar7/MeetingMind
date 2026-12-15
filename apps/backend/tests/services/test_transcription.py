@@ -89,5 +89,25 @@ def test_factory_enables_pyannote_by_default():
     from app.core.config import Settings
     from app.services.transcription import PyannoteDiarizationService, build_stt_and_diarization
 
-    _, diar = build_stt_and_diarization(Settings(use_mock_ai=False))
+    _, diar = build_stt_and_diarization(Settings(use_mock_ai=False, diarization_huggingface_token="hf_test"))
     assert isinstance(diar, PyannoteDiarizationService)
+
+
+def test_factory_degrades_gracefully_without_a_huggingface_token():
+    from app.core.config import Settings
+    from app.services.transcription import DisabledDiarizationService, build_stt_and_diarization
+
+    _, diar = build_stt_and_diarization(Settings(use_mock_ai=False, diarization_enabled=True, diarization_huggingface_token=None))
+    assert isinstance(diar, DisabledDiarizationService)
+
+
+def test_defaults_use_real_local_ai(monkeypatch):
+    from app.core.config import Settings
+
+    # conftest forces mock providers for the suite; the shipped defaults must be the real ones.
+    for name in ("USE_MOCK_AI", "LLM_PROVIDER", "EMBEDDING_PROVIDER"):
+        monkeypatch.delenv(f"MEETINGMIND_{name}", raising=False)
+
+    s = Settings(_env_file=None)
+    assert (s.use_mock_ai, s.llm_provider, s.embedding_provider) == (False, "ollama", "ollama")
+    assert s.stt_device == "cpu" and s.stt_model_size in {"tiny", "base"}

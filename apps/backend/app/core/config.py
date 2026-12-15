@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_timeout_seconds: int = 10
 
-    use_mock_ai: bool = True
+    # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
+    use_mock_ai: bool = False
     stt_model_size: str = "base"
     stt_device: str = "cpu"
     stt_language: str | None = None
@@ -44,11 +45,11 @@ class Settings(BaseSettings):
     diarization_enabled: bool = True
     diarization_model: str = "pyannote/speaker-diarization-3.1"
     diarization_huggingface_token: SecretStr | None = None
-    llm_provider: Literal["ollama", "openai", "mock"] = "mock"
-    llm_model: str = "llama3.2"
+    llm_provider: Literal["ollama", "openai", "mock"] = "ollama"
+    llm_model: str = "llama3.2:1b"
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
-    embedding_provider: Literal["ollama", "openai", "mock"] = "mock"
+    embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
 
