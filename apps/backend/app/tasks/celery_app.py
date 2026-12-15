@@ -1,13 +1,33 @@
 from celery import Celery
+from kombu import Queue
 
 from app.core.config import get_settings
 
 settings = get_settings()
 
+# Every module that defines tasks must be listed here. Celery's autodiscover looks for a
+# module literally named ``tasks`` inside each package, which this project does not have,
+# so relying on it leaves the worker with zero registered tasks.
+TASK_MODULES = [
+    "app.tasks.ping",
+    "app.tasks.transcription",
+    "app.tasks.summarization",
+    "app.tasks.embedding",
+]
+
+DEFAULT_QUEUE = "default"
+TRANSCRIPTION_QUEUE = "transcription"
+AI_QUEUE = "ai"
+EMBEDDING_QUEUE = "embedding"
+
+# The worker must consume every queue a task can be routed to (see docker-compose.yml).
+ALL_QUEUES = [DEFAULT_QUEUE, TRANSCRIPTION_QUEUE, AI_QUEUE, EMBEDDING_QUEUE]
+
 celery_app = Celery(
     "meetingmind",
     broker=settings.redis_url,
     backend=settings.redis_url,
+    include=TASK_MODULES,
 )
 
 celery_app.conf.update(
@@ -19,11 +39,11 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    task_default_queue=DEFAULT_QUEUE,
+    task_queues=[Queue(name) for name in ALL_QUEUES],
     task_routes={
-        "app.tasks.transcription.*": {"queue": "transcription"},
-        "app.tasks.summarization.*": {"queue": "ai"},
-        "app.tasks.embedding.*": {"queue": "ai"},
+        "app.tasks.transcription.*": {"queue": TRANSCRIPTION_QUEUE},
+        "app.tasks.summarization.*": {"queue": AI_QUEUE},
+        "app.tasks.embedding.*": {"queue": EMBEDDING_QUEUE},
     },
 )
-
-celery_app.autodiscover_tasks(["app.tasks"])

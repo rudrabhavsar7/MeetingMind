@@ -339,7 +339,9 @@ async def import_complete(
 
     from app.tasks.transcription import process_audio
 
-    task_result = process_audio.delay(str(payload.meeting_id), str(workspace_id))
+    # NOTE: the worker still expects a local file path; fetching `object_key` from storage
+    # is part of the audio-handoff work (separate branch).
+    task_result = process_audio.delay(str(payload.meeting_id), str(workspace_id), payload.object_key)
     queued_task_id = task_result.id
 
     return ImportCompleteEnvelope(
@@ -502,13 +504,6 @@ async def meeting_stream(
         audio_path = audio_dir / f"{meeting_id}.wav"
         audio_path.write_bytes(wav_bytes)
 
-        from app.tasks.embedding import build_embeddings
-        from app.tasks.summarization import generate_summary
-        from app.tasks.transcription import process_audio
+        from app.tasks.pipeline import build_processing_chain
 
-        chain = (
-            process_audio.s(str(meeting_id), str(workspace_id), str(audio_path))
-            | generate_summary.s(str(meeting_id), str(workspace_id))
-            | build_embeddings.s(str(meeting_id), str(workspace_id))
-        )
-        chain.apply_async()
+        build_processing_chain(str(meeting_id), str(workspace_id), str(audio_path)).apply_async()
