@@ -7,14 +7,14 @@
 # ===========================================================================
 
 # ---- Stage 1: dependency install ------------------------------------------
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 # ---- Stage 2: build ------------------------------------------------------
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -25,7 +25,7 @@ COPY . .
 RUN npm run build
 
 # ---- Stage 3: runtime ----------------------------------------------------
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
