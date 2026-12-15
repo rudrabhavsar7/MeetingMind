@@ -103,7 +103,7 @@ services:
       celery -A app.tasks worker
       --loglevel=info
       --concurrency=${MEETINGMIND_WORKER_CONCURRENCY:-2}
-      --queues=default,ai,embedding
+      --queues=default,transcription,ai,embedding
     env_file:
       - path: .env
         required: false
@@ -141,14 +141,14 @@ services:
       - meetingmind
 
   # -----------------------------------------------------------------------
-  # Redis — Celery broker, cache, pub/sub
+  # Redis — Celery broker, pub/sub (noeviction: never drop queued tasks)
   # -----------------------------------------------------------------------
   redis:
     image: redis:7-alpine
     command: >
       redis-server
       --maxmemory 256mb
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy noeviction
       --appendonly yes
     volumes:
       - redisdata:/data
