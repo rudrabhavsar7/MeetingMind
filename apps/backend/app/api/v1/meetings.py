@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import require_workspace_member
+from app.api.extension_auth import require_member_or_extension
 from app.api.v1.meeting_actions import router as meeting_actions_router
 from app.api.v1.transcript import router as transcript_router
 from app.core.config import Settings, get_settings
@@ -18,6 +21,9 @@ from app.models.enums import MediaKind, MeetingSourceType, MeetingStatus
 from app.models.meeting import ActionItem, Decision, MediaObject, TranscriptSegment
 from app.models.workspace import WorkspaceMembership
 from app.schemas.meeting import (
+    EndMeetingEnvelope,
+    EndMeetingRequest,
+    EndMeetingResponse,
     ImportCompleteEnvelope,
     ImportCompleteRequest,
     ImportCompleteResponse,
@@ -37,8 +43,12 @@ from app.schemas.meeting import (
     StreamTokenRefreshRequest,
     StreamTokenRefreshResponse,
 )
+from app.services.live_audio import FrameError, LiveAudioWriter, parse_frame
 from app.services.meeting import MeetingService, SqlAlchemyMeetingRepository
-from app.services.storage import StorageService
+from app.services.storage import StorageError, StorageService
+from app.services.stream_tokens import StreamTokenService, get_stream_token_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 router.include_router(meeting_actions_router)
@@ -353,12 +363,38 @@ async def import_complete(
     )
 
 
+STREAM_SUBPROTOCOL = "meetingmind.v1"
+MAX_CHUNK_BYTES = 16_020
+MAX_SESSION_MS = 8 * 60 * 60 * 1000
+HEARTBEAT_INTERVAL_MS = 15_000
+HEARTBEAT_TIMEOUT_SECONDS = 45
+MAX_BUFFERED_BYTES = 8 * 1024 * 1024  # close the socket rather than grow memory without bound
+
+WS_CLOSE_UNAUTHORIZED = 4401
+WS_CLOSE_UNSUPPORTED_PROTOCOL = 4406
+
+
+def _stream_url(request: Request, settings: Settings, workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
+    """Public wss:// URL for the live stream, from config or the proxy's forwarded headers."""
+    if settings.public_base_url:
+        base = settings.public_base_url.rstrip("/")
+        base = "wss://" + base[len("https://") :] if base.startswith("https://") else "ws://" + base.removeprefix("http://")
+    else:
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc))
+        base = f"{'wss' if proto == 'https' else 'ws'}://{host}"
+    return f"{base}{settings.api_v1_prefix}/workspaces/{workspace_id}/meetings/{meeting_id}/stream"
+
+
 @router.post("/live", response_model=LiveMeetingEnvelope, status_code=status.HTTP_201_CREATED)
 async def create_live_meeting(
+    request: Request,
     workspace_id: uuid.UUID,
     payload: LiveMeetingCreate,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
+    tokens: Annotated[StreamTokenService, Depends(get_stream_token_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> LiveMeetingEnvelope:
     try:
         source_type = MeetingSourceType(payload.source_type)
@@ -374,8 +410,7 @@ async def create_live_meeting(
         status=MeetingStatus.RECORDING,
     )
 
-    stream_token = "mock-stream-token-" + str(meeting.id)
-    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    issued = await tokens.issue(membership.user_id, workspace_id, meeting.id)
 
     return LiveMeetingEnvelope(
         data=LiveMeetingResponse(
@@ -388,20 +423,23 @@ async def create_live_meeting(
                 source_app=meeting.source_app,
                 started_at=meeting.started_at,
             ),
-            stream_url=f"wss://host/api/v1/workspaces/{workspace_id}/meetings/{meeting.id}/stream",
-            stream_token=stream_token,
-            stream_token_expires_at=expires_at,
+            stream_url=_stream_url(request, settings, workspace_id, meeting.id),
+            stream_token=issued.token,
+            stream_token_expires_at=issued.expires_at,
         )
     )
 
 
 @router.post("/{meeting_id}/stream-token", response_model=StreamTokenRefreshEnvelope)
 async def refresh_stream_token(
+    request: Request,
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
     payload: StreamTokenRefreshRequest,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
+    tokens: Annotated[StreamTokenService, Depends(get_stream_token_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> StreamTokenRefreshEnvelope:
     meeting = await meeting_service.get_meeting(meeting_id)
     if not meeting or meeting.workspace_id != workspace_id:
@@ -410,17 +448,57 @@ async def refresh_stream_token(
     if meeting.status not in (MeetingStatus.RECORDING, MeetingStatus.PAUSED):
         raise HTTPException(status_code=400, detail="Meeting is not in an active recording state")
 
-    # In reality, this token should be stored in Redis/DB with expiry
-    stream_token = f"mock-stream-token-{meeting_id}-refreshed"
-    expires_at = datetime.now(UTC) + timedelta(minutes=15)
+    issued = await tokens.issue(membership.user_id, workspace_id, meeting_id)
 
     return StreamTokenRefreshEnvelope(
         data=StreamTokenRefreshResponse(
-            stream_url=f"wss://host/api/v1/workspaces/{workspace_id}/meetings/{meeting_id}/stream",
-            stream_token=stream_token,
-            expires_at=expires_at,
+            stream_url=_stream_url(request, settings, workspace_id, meeting_id),
+            stream_token=issued.token,
+            expires_at=issued.expires_at,
         )
     )
+
+
+@router.post("/{meeting_id}/end", response_model=EndMeetingEnvelope)
+async def end_meeting(
+    workspace_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    payload: EndMeetingRequest,
+    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
+    meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
+) -> EndMeetingEnvelope:
+    """Finalize a live meeting and queue processing. Idempotent: a repeat call queues nothing."""
+    meeting = await meeting_service.get_meeting(meeting_id)
+    if not meeting or meeting.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+
+    queued_task_id: str | None = None
+    if meeting.status in (MeetingStatus.RECORDING, MeetingStatus.PAUSED):
+        meeting.ended_at = payload.ended_at or datetime.now(UTC)
+        meeting.status = MeetingStatus.TRANSCRIBING
+        await meeting_service.update_meeting(meeting)
+
+        from app.tasks.pipeline import build_live_processing_chain
+
+        result = build_live_processing_chain(str(meeting_id), str(workspace_id)).apply_async()
+        queued_task_id = str(result.id)
+
+    return EndMeetingEnvelope(
+        data=EndMeetingResponse(
+            meeting_id=meeting.id,
+            status=meeting.status.value,
+            ended_at=meeting.ended_at,
+            queued_task_id=queued_task_id,
+        )
+    )
+
+
+def _subprotocol_token(websocket: WebSocket, marker: str) -> str | None:
+    """Return the token offered as ``Sec-WebSocket-Protocol: <marker>, <token>`` (never a query string)."""
+    offered = [p.strip() for p in websocket.scope.get("subprotocols", [])]
+    if len(offered) == 2 and offered[0] == marker:
+        return offered[1]
+    return None
 
 
 @router.websocket("/{meeting_id}/stream")
@@ -428,82 +506,93 @@ async def meeting_stream(
     websocket: WebSocket,
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
+    tokens: Annotated[StreamTokenService, Depends(get_stream_token_service)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    await websocket.accept()
-    highest_sequence = -1
-    seen_sequences: set[int] = set()
-    import io
-    import struct
-    import wave
+    token = _subprotocol_token(websocket, STREAM_SUBPROTOCOL)
+    if token is None or await tokens.consume(token, workspace_id, meeting_id) is None:
+        await websocket.close(code=WS_CLOSE_UNAUTHORIZED)
+        return
+    await websocket.accept(subprotocol=STREAM_SUBPROTOCOL)
 
-    audio_chunks: list[bytes] = []
+    hello = await websocket.receive_json()
+    if hello.get("type") != "stream_hello" or str(hello.get("protocol_version", "")).split(".")[0] != "1":
+        await websocket.close(code=WS_CLOSE_UNSUPPORTED_PROTOCOL)
+        return
+    resume = hello.get("resume_from_sequence", 0)
+    resume = resume if isinstance(resume, int) and resume >= 0 else 0
 
+    writer = LiveAudioWriter(StorageService(settings), workspace_id, meeting_id, resume_from_sequence=resume)
+    send_lock = asyncio.Lock()
+    last_rx = asyncio.get_running_loop().time()
+
+    async def send(message: dict[str, object]) -> None:
+        async with send_lock:
+            await websocket.send_json(message)
+
+    await send(
+        {
+            "type": "stream_ready",
+            "protocol_version": "1.0",
+            "meeting_id": str(meeting_id),
+            "highest_contiguous_sequence": writer.highest_contiguous,
+            "heartbeat_interval_ms": HEARTBEAT_INTERVAL_MS,
+            "max_chunk_bytes": MAX_CHUNK_BYTES,
+            "max_session_duration_ms": MAX_SESSION_MS,
+        }
+    )
+
+    async def flusher() -> None:
+        """Persist buffered audio on a timer and acknowledge only what is stored."""
+        last_acked = writer.highest_contiguous
+        while True:
+            await asyncio.sleep(settings.live_audio_flush_seconds)
+            if asyncio.get_running_loop().time() - last_rx > HEARTBEAT_TIMEOUT_SECONDS:
+                await websocket.close(code=1001)
+                return
+            try:
+                highest = await writer.flush()
+            except StorageError:
+                logger.warning("Live audio flush failed for meeting %s; will retry", meeting_id)
+                if writer.pending_bytes > MAX_BUFFERED_BYTES:
+                    await websocket.close(code=1011)
+                    return
+                continue
+            if highest != last_acked:
+                last_acked = highest
+                await send({"type": "audio_ack", "highest_contiguous_sequence": highest, "received_at": datetime.now(UTC).isoformat()})
+
+    flush_task = asyncio.create_task(flusher())
     try:
-        data = await websocket.receive_json()
-        if data.get("type") == "stream_hello":
-            await websocket.send_json(
-                {
-                    "type": "stream_ready",
-                    "protocol_version": "1.0",
-                    "meeting_id": str(meeting_id),
-                    "highest_contiguous_sequence": highest_sequence,
-                    "heartbeat_interval_ms": 15000,
-                    "max_chunk_bytes": 16020,
-                    "max_session_duration_ms": 28800000,
-                }
-            )
-
         while True:
             message = await websocket.receive()
-            if "bytes" in message:
-                payload = message["bytes"]
-                if len(payload) >= 20 and payload[0:4] == b"MM01":
-                    sequence = struct.unpack(">I", payload[4:8])[0]
-
-                    if sequence not in seen_sequences:
-                        seen_sequences.add(sequence)
-                        pcm_data = payload[20:]
-                        audio_chunks.append(pcm_data)
-
-                        if sequence == highest_sequence + 1:
-                            highest_sequence = sequence
-                            while highest_sequence + 1 in seen_sequences:
-                                highest_sequence += 1
-
-                    await websocket.send_json(
-                        {
-                            "type": "audio_ack",
-                            "highest_contiguous_sequence": highest_sequence,
-                            "received_at": datetime.now(UTC).isoformat(),
-                        }
-                    )
-            elif "text" in message:
-                import json
-
+            if message["type"] == "websocket.disconnect":
+                break
+            last_rx = asyncio.get_running_loop().time()
+            if message.get("bytes") is not None:
+                data: bytes = message["bytes"]
+                if len(data) > MAX_CHUNK_BYTES:
+                    await websocket.close(code=1009)
+                    break
                 try:
-                    data = json.loads(message["text"])
-                    if data.get("type") == "ping":
-                        await websocket.send_json({"type": "pong"})
-                except Exception:
-                    pass
+                    writer.add(parse_frame(data))
+                except FrameError:
+                    await websocket.close(code=1003)
+                    break
+            elif message.get("text") is not None:
+                try:
+                    control = json.loads(message["text"])
+                except ValueError:
+                    continue
+                if isinstance(control, dict) and control.get("type") == "ping":
+                    await send({"type": "pong", "nonce": control.get("nonce")})
     except WebSocketDisconnect:
         pass
-
-    if audio_chunks:
-        wav_buffer = io.BytesIO()
-        with wave.open(wav_buffer, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(16000)
-            for chunk in audio_chunks:
-                wf.writeframes(chunk)
-        wav_bytes = wav_buffer.getvalue()
-
-        audio_dir = Path(__file__).resolve().parent.parent.parent / "uploads" / "stream"
-        audio_dir.mkdir(parents=True, exist_ok=True)
-        audio_path = audio_dir / f"{meeting_id}.wav"
-        audio_path.write_bytes(wav_bytes)
-
-        from app.tasks.pipeline import build_processing_chain
-
-        build_processing_chain(str(meeting_id), str(workspace_id), str(audio_path)).apply_async()
+    finally:
+        flush_task.cancel()
+        # Persist whatever arrived before the disconnect. Processing starts only when the client
+        # calls POST .../end, so a network drop followed by a reconnect does not split the meeting.
+        try:
+            await writer.flush()
+        except StorageError:
+            logger.error("Final live audio flush failed for meeting %s", meeting_id)
