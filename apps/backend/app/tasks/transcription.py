@@ -17,12 +17,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
     from app.db.session import AsyncSessionLocal
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant
-    from app.services.transcription import (
-        FasterWhisperSTTService,
-        MockDiarizationService,
-        MockSTTService,
-        PyannoteDiarizationService,
-    )
+    from app.services.transcription import build_stt_and_diarization
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -38,19 +33,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()
 
-            stt: MockSTTService | FasterWhisperSTTService
-            diar: MockDiarizationService | PyannoteDiarizationService
-            if settings.use_mock_ai:
-                stt = MockSTTService()
-                diar = MockDiarizationService()
-            else:
-                stt = FasterWhisperSTTService(
-                    model_size=settings.stt_model_size,
-                    device=settings.stt_device,
-                    language=settings.stt_language,
-                )
-                token = settings.diarization_huggingface_token.get_secret_value() if settings.diarization_huggingface_token else None
-                diar = PyannoteDiarizationService(model_name=settings.diarization_model, hf_token=token)
+            stt, diar = build_stt_and_diarization(settings)
 
             try:
                 segments = await stt.transcribe_batch(mid, file_path)

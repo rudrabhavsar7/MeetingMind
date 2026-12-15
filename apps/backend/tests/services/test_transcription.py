@@ -57,3 +57,37 @@ def test_ai_deps_returns_mock_when_use_mock_ai():
     diar = get_diarization_service(settings)
     assert isinstance(stt, MockSTTService)
     assert isinstance(diar, MockDiarizationService)
+
+
+def test_factory_uses_mocks_when_mock_ai_enabled():
+    from app.core.config import Settings
+    from app.services.transcription import MockDiarizationService, MockSTTService, build_stt_and_diarization
+
+    stt, diar = build_stt_and_diarization(Settings(use_mock_ai=True))
+    assert isinstance(stt, MockSTTService)
+    assert isinstance(diar, MockDiarizationService)
+
+
+def test_factory_skips_pyannote_when_diarization_disabled():
+    from app.core.config import Settings
+    from app.services.transcription import DisabledDiarizationService, FasterWhisperSTTService, build_stt_and_diarization
+
+    stt, diar = build_stt_and_diarization(Settings(use_mock_ai=False, diarization_enabled=False, stt_model_size="tiny"))
+    assert isinstance(stt, FasterWhisperSTTService)
+    assert stt.model_size == "tiny"
+    assert isinstance(diar, DisabledDiarizationService)
+
+
+@pytest.mark.asyncio
+async def test_disabled_diarization_returns_no_segments():
+    from app.services.transcription import DisabledDiarizationService
+
+    assert await DisabledDiarizationService().diarize_batch(uuid.uuid4(), "/tmp/x.wav") == {"segments": [], "speaker_count": 0}
+
+
+def test_factory_enables_pyannote_by_default():
+    from app.core.config import Settings
+    from app.services.transcription import PyannoteDiarizationService, build_stt_and_diarization
+
+    _, diar = build_stt_and_diarization(Settings(use_mock_ai=False))
+    assert isinstance(diar, PyannoteDiarizationService)

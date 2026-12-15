@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     stt_model_size: str = "base"
     stt_device: str = "cpu"
     stt_language: str | None = None
+    # Speaker diarization needs pyannote + a Hugging Face token and is slow on CPU; when disabled every
+    # transcript segment is labelled with a single speaker.
+    diarization_enabled: bool = True
     diarization_model: str = "pyannote/speaker-diarization-3.1"
     diarization_huggingface_token: SecretStr | None = None
     llm_provider: Literal["ollama", "openai", "mock"] = "mock"
