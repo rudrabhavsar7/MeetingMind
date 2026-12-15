@@ -64,6 +64,9 @@ services:
     build:
       context: ./apps/backend
       dockerfile: Dockerfile
+      args:
+        # cpu (default, ~3.3 GB image) or a CUDA tag such as cu126 for GPU hosts.
+        TORCH_VARIANT: ${TORCH_VARIANT:-cpu}
     command: >
       uvicorn app.main:app
       --host 0.0.0.0
@@ -99,6 +102,9 @@ services:
     build:
       context: ./apps/backend
       dockerfile: Dockerfile
+      args:
+        # cpu (default, ~3.3 GB image) or a CUDA tag such as cu126 for GPU hosts.
+        TORCH_VARIANT: ${TORCH_VARIANT:-cpu}
     command: >
       celery -A app.tasks worker
       --loglevel=info
