@@ -279,6 +279,11 @@ frontend); I'll lay out the free-tier limits before you decide.
 DB (Alembic CI check, HNSW vs IVFFlat benchmark, backup/restore), load test. Every number will
 come with its command.
 
+**Phase 4 additions (approved):**
+- *Celery reliability* also includes a **reconciliation job**: a periodic task (Celery beat) that closes meetings stuck in `recording` with no new audio parts for N minutes (configurable), marking them `failed`/`ended` and queuing finalisation if audio exists.
+- *Object storage*: **evaluate RustFS and Garage** as maintained MinIO replacements (upstream MinIO community stopped publishing images and archived its repo; we run a digest-pinned Chainguard build meanwhile). Deliverable: a backend-agnostic S3 compatibility test (put/get, multipart, presigned URLs, healthcheck) runnable against any endpoint via env, plus a short comparison in `05-devops/IMPROVEMENTS.md`.
+- *Security follow-up*: replace MinIO root credentials in the app with a least-privilege service account scoped to the bucket.
+
 **Baseline measurements** (will be recorded in `05-devops/IMPROVEMENTS.md` before changes):
 backend CI time, image sizes, build time, task failure behavior. I recorded one real baseline so
 far: frontend image (scratch-patched) = 325 MB. The unpatched images **cannot be built at all**.
