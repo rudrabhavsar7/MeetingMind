@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_timeout_seconds: int = 10
 
+    stream_token_ttl_seconds: int = 900
+    # Live audio is persisted to object storage in short parts so any API process (or a restart)
+    # can pick a meeting up again; frames are acknowledged only once their part is stored.
+    live_audio_flush_seconds: float = 1.0
+    # Optional public origin used to build wss:// stream URLs (e.g. https://demo.example.com);
+    # when unset the URL is derived from the request's Host / X-Forwarded-* headers.
+    public_base_url: str | None = None
+
     use_mock_ai: bool = True
     stt_model_size: str = "base"
     stt_device: str = "cpu"
