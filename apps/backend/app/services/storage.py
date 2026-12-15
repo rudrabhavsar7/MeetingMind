@@ -88,3 +88,61 @@ class StorageService:
                 return True
         except Exception:
             return False
+
+    async def put_object_bytes(self, object_key: str, data: bytes, content_type: str = "application/octet-stream") -> None:
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                await client.put_object(Bucket=self.bucket, Key=object_key, Body=data, ContentType=content_type)
+        except Exception as exc:
+            logger.error("Failed to put object %s: %s", object_key, exc)
+            raise StorageError("Could not store object") from exc
+
+    async def get_object_bytes(self, object_key: str) -> bytes:
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                response = await client.get_object(Bucket=self.bucket, Key=object_key)
+                async with response["Body"] as stream:
+                    return bytes(await stream.read())
+        except Exception as exc:
+            logger.error("Failed to read object %s: %s", object_key, exc)
+            raise StorageError("Could not read object") from exc
+
+    async def list_object_keys(self, prefix: str) -> list[str]:
+        """Return every key under ``prefix`` in lexical order (handles pagination)."""
+        client_kwargs = self._get_client_kwargs()
+        keys: list[str] = []
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                paginator = client.get_paginator("list_objects_v2")
+                async for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                    keys.extend(item["Key"] for item in page.get("Contents", []))
+        except Exception as exc:
+            logger.error("Failed to list objects under %s: %s", prefix, exc)
+            raise StorageError("Could not list objects") from exc
+        return sorted(keys)
+
+    async def download_to_path(self, object_key: str, destination: str) -> None:
+        """Stream an object to a local file without holding it in memory."""
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                response = await client.get_object(Bucket=self.bucket, Key=object_key)
+                async with response["Body"] as stream:
+                    with open(destination, "wb") as handle:
+                        while chunk := await stream.read(1024 * 1024):
+                            handle.write(chunk)
+        except Exception as exc:
+            logger.error("Failed to download %s: %s", object_key, exc)
+            raise StorageError("Could not download object") from exc
+
+    async def upload_from_path(self, source: str, object_key: str, content_type: str = "application/octet-stream") -> None:
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                with open(source, "rb") as handle:
+                    await client.put_object(Bucket=self.bucket, Key=object_key, Body=handle, ContentType=content_type)
+        except Exception as exc:
+            logger.error("Failed to upload %s: %s", object_key, exc)
+            raise StorageError("Could not upload object") from exc

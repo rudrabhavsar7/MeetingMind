@@ -10,6 +10,7 @@ settings = get_settings()
 # so relying on it leaves the worker with zero registered tasks.
 TASK_MODULES = [
     "app.tasks.ping",
+    "app.tasks.live_audio",
     "app.tasks.transcription",
     "app.tasks.summarization",
     "app.tasks.embedding",
@@ -42,6 +43,7 @@ celery_app.conf.update(
     task_default_queue=DEFAULT_QUEUE,
     task_queues=[Queue(name) for name in ALL_QUEUES],
     task_routes={
+        "app.tasks.live_audio.*": {"queue": TRANSCRIPTION_QUEUE},
         "app.tasks.transcription.*": {"queue": TRANSCRIPTION_QUEUE},
         "app.tasks.summarization.*": {"queue": AI_QUEUE},
         "app.tasks.embedding.*": {"queue": EMBEDDING_QUEUE},

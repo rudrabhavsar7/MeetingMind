@@ -9,14 +9,17 @@ logger = logging.getLogger(__name__)
 
 
 @celery_app.task(bind=True, name="app.tasks.transcription.process_audio", max_retries=3)
-def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> dict[str, object]:
+def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> dict[str, object]:
     import asyncio
+    import os
+    import tempfile
     from datetime import UTC, datetime
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant
+    from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
 
     settings = get_settings()
@@ -35,7 +38,11 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
 
             stt, diar = build_stt_and_diarization(settings)
 
+            # The audio lives in object storage; the API and worker do not share a filesystem.
+            fd, file_path = tempfile.mkstemp(prefix="mm-audio-", suffix=os.path.splitext(object_key)[1] or ".wav")
+            os.close(fd)
             try:
+                await StorageService(settings).download_to_path(object_key, file_path)
                 segments = await stt.transcribe_batch(mid, file_path)
                 diarization = await diar.diarize_batch(mid, file_path)
 
@@ -86,5 +93,8 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
                 await session.commit()
                 logger.exception("Transcription failed for meeting %s", meeting_id)
                 raise self.retry(exc=exc, countdown=60) from exc
+            finally:
+                if os.path.exists(file_path):
+                    os.unlink(file_path)
 
     return asyncio.get_event_loop().run_until_complete(_run())
