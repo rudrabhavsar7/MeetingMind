@@ -21,6 +21,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     from app.models.meeting import Meeting, MeetingParticipant
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
+    from app.tasks.events import emit, emit_failure
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -35,6 +36,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
 
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()
+            emit(meeting_id, "transcription_started")
 
             stt, diar = build_stt_and_diarization(settings)
 
@@ -79,6 +81,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                 meeting.status = MeetingStatus.TRANSCRIBED
                 meeting.duration_seconds = int((meeting.ended_at - meeting.started_at).total_seconds()) if meeting.ended_at else None
                 await session.commit()
+                emit(meeting_id, "transcription_completed", segments=len(segments))
 
                 return {
                     "status": "completed",
@@ -92,6 +95,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                 meeting.last_error_message = str(exc)[:500]
                 await session.commit()
                 logger.exception("Transcription failed for meeting %s", meeting_id)
+                emit_failure(self, meeting_id, "transcription", "TRANSCRIPTION_FAILED")
                 raise self.retry(exc=exc, countdown=60) from exc
             finally:
                 if os.path.exists(file_path):

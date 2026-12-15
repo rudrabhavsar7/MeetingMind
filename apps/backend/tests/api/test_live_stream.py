@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Generator
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -233,3 +233,76 @@ def test_end_unknown_meeting_is_404() -> None:
 def test_end_requires_authentication() -> None:
     response = TestClient(create_app()).post(END_URL, json={})
     assert response.status_code == 401
+
+
+# ------------------------------------------------- pipeline-events WebSocket auth
+
+EVENTS_URL = f"/api/v1/workspaces/{WS_ID}/meetings/{MEETING_ID}/pipeline-events"
+
+
+def events_client(*, jwt_ok: bool, member: bool) -> TestClient:
+    from app.api.v1.auth import get_auth_service
+    from app.db.session import get_db_session
+    from app.services.auth import InvalidAccessTokenError
+
+    service = MagicMock()
+    if jwt_ok:
+
+        async def current_user(token: str) -> SimpleNamespace:
+            return SimpleNamespace(id=USER_ID)
+
+        service.get_current_user = current_user
+    else:
+
+        async def reject(token: str) -> None:
+            raise InvalidAccessTokenError("bad")
+
+        service.get_current_user = reject
+
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = SimpleNamespace() if member else None
+
+    async def session() -> AsyncMock:
+        db = AsyncMock()
+        db.execute.return_value = result
+        return db
+
+    app = create_app()
+    app.dependency_overrides[get_auth_service] = lambda: service
+    app.dependency_overrides[get_db_session] = session
+    return TestClient(app)
+
+
+def test_pipeline_events_reject_query_string_token() -> None:
+    client = events_client(jwt_ok=True, member=True)
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(f"{EVENTS_URL}?token=abc"):
+        pass
+    assert exc.value.code == 4401
+
+
+def test_pipeline_events_reject_invalid_token() -> None:
+    client = events_client(jwt_ok=False, member=True)
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(EVENTS_URL, subprotocols=["meetingmind.auth.v1", "nope"]):
+        pass
+    assert exc.value.code == 4401
+
+
+def test_pipeline_events_reject_non_members() -> None:
+    client = events_client(jwt_ok=True, member=False)
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(EVENTS_URL, subprotocols=["meetingmind.auth.v1", "jwt"]):
+        pass
+    assert exc.value.code == 4403
+
+
+def test_pipeline_events_authenticated_member_is_connected() -> None:
+    from app.services.pipeline_events import InMemoryPipelineBroadcaster
+
+    client = events_client(jwt_ok=True, member=True)
+    with patch("app.api.v1.pipeline_events.get_pipeline_broadcaster", return_value=InMemoryPipelineBroadcaster()):
+        with client.websocket_connect(EVENTS_URL, subprotocols=["meetingmind.auth.v1", "jwt"]) as ws:
+            assert ws.accepted_subprotocol == "meetingmind.auth.v1"
+            assert ws.receive_json() == {
+                "type": "connected",
+                "meeting_id": str(MEETING_ID),
+                "message": "Pipeline event stream connected",
+            }
