@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_timeout_seconds: int = 10
 
+    # First-run seeding (python -m app.cli.seed). With no password set, no account is created and the
+    # first visitor completes the normal bootstrap flow in the console instead.
+    seed_admin_email: str | None = None
+    seed_admin_password: SecretStr | None = None
+    seed_admin_name: str = "MeetingMind Admin"
+    seed_workspace_name: str = "MeetingMind"
+    seed_workspace_slug: str = "meetingmind"
+    seed_sample_meeting: bool = True
+
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False
     stt_model_size: str = "base"
