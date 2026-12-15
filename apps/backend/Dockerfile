@@ -55,7 +55,8 @@ RUN apt-get update && \
 
 # Non-root user
 RUN groupadd --gid 1000 appuser && \
-    useradd --uid 1000 --gid appuser --shell /bin/bash --create-home appuser
+    useradd --uid 1000 --gid appuser --shell /bin/bash --create-home appuser && \
+    mkdir -p /home/appuser/.cache && chown -R appuser:appuser /home/appuser
 
 # Copy virtualenv from builder
 COPY --from=builder /opt/venv /opt/venv
