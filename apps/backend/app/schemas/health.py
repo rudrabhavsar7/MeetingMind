@@ -6,3 +6,11 @@ class HealthResponse(BaseModel):
     service: str
 
     model_config = ConfigDict(extra="forbid")
+
+
+class ReadinessResponse(BaseModel):
+    status: str
+    service: str
+    checks: dict[str, str]
+
+    model_config = ConfigDict(extra="forbid")

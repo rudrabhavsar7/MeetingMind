@@ -88,3 +88,13 @@ class StorageService:
                 return True
         except Exception:
             return False
+
+    async def bucket_reachable(self) -> bool:
+        """True if the configured bucket exists and the credentials can reach it."""
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                await client.head_bucket(Bucket=self.bucket)
+                return True
+        except Exception:
+            return False
