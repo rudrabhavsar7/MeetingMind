@@ -42,6 +42,25 @@ The development override publishes every port, Nginx included, on loopback only;
 - Apply CPU/memory limits and GPU reservations based on measured capacity; prevent one model process from exhausting the host.
 - Run Alembic as a controlled one-off release step, not concurrently from every API replica.
 
+## Retries and recovery
+
+Pipeline tasks retry transient errors with exponential backoff and jitter. A meeting stays
+`transcribing` or `analyzing` while retries are pending and is marked `failed` only when none is left.
+A sweeper, scheduled by the `beat` service (run exactly one), queues what was never queued,
+restarts stalled processing and ends abandoned captures.
+
+| Setting (`MEETINGMIND_...`) | Default | Meaning |
+|---|---|---|
+| `TASK_MAX_RETRIES` | 5 | retries before a meeting is marked failed |
+| `TASK_RETRY_BACKOFF_SECONDS` | 30 | first backoff step; doubles, capped at 600 |
+| `TASK_TIME_LIMIT_SECONDS` | 7200 | hard limit for one task run |
+| `TASK_VISIBILITY_TIMEOUT_SECONDS` | 10800 | Redis redelivers an unfinished task after this; kept above the time limit |
+| `RECORDING_IDLE_TIMEOUT_SECONDS` | 1800 | a recording with no new audio this long is ended and processed |
+
+A capture left paused longer than the idle timeout is ended too. The first sweep after upgrading also
+picks up meetings that were already stuck; finishing one deletes its raw audio unless it is retained.
+Measurements: [celery-reliability.md](celery-reliability.md).
+
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.

@@ -196,3 +196,16 @@ After, one run each:
 
 The first pipeline run on an empty model cache took longer (59.8 s, Whisper download included).
 Backend tests: 178 passed on the plain merge, 199 after the fixes (`pytest -q`); extension 28 (`npm test`).
+
+## Celery reliability (2026-12-16)
+
+Before and after, with the reproduction commands: [celery-reliability.md](celery-reliability.md).
+
+| Failure | Before | After |
+|---|---|---|
+| Task delivered twice | transcript doubled, meeting stuck | rows replaced or task skipped |
+| Permanent failure reaches clients | 182 s | immediately |
+| Ollama down during embeddings | `completed` but unsearchable | retried; `completed` once searchable |
+| Worker process killed | task lost | redelivered within 1 s |
+| Worker container killed | stuck | redelivered after the visibility timeout (415 s measured at 360 s) |
+| Redis down at `/end` | stuck for good | queued by the sweeper (166 s after Redis returned) |
