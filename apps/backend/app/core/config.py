@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     # Pipeline task retries: exponential backoff with jitter, then the meeting is marked failed.
     task_max_retries: int = 5
     task_retry_backoff_seconds: int = 30
+    # Hard limit for one task run; long recordings transcribed on CPU need room.
+    task_time_limit_seconds: int = 7200
+    # Redis redelivers an unacknowledged task after this long. Kept above the time limit, or a slow
+    # task would be started a second time while still running.
+    task_visibility_timeout_seconds: int = 10800
+    # A task that keeps taking its worker down (out of memory) is given up on after this many starts.
+    task_max_deliveries: int = 3
     storage_endpoint: str | None = None
     # Origin browsers use to reach object storage, for signed download URLs. Nginx proxies the
     # bucket there; `storage_endpoint` is only resolvable inside the Compose network.

@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from typing import Any
+from typing import Any, cast
 
+import redis
 from celery import Task
 from celery.exceptions import SoftTimeLimitExceeded
 
@@ -42,6 +43,11 @@ class PipelineTask(Task):  # type: ignore[misc]
     retry_backoff_max = 600
     retry_jitter = True
 
+    def before_start(self, task_id: str, args: Any, kwargs: Any) -> None:
+        deliveries = _count_delivery(f"{task_id}:{self.request.retries}")
+        if deliveries > get_settings().task_max_deliveries:
+            raise PermanentTaskError(f"Gave up after the worker was lost {deliveries - 1} times running this task")
+
     def on_failure(self, exc: Exception, task_id: str, args: Any, kwargs: Any, einfo: Any) -> None:
         meeting_id = str(args[0])
         code = getattr(exc, "code", None) or self.error_code
@@ -49,6 +55,22 @@ class PipelineTask(Task):  # type: ignore[misc]
             asyncio.get_event_loop().run_until_complete(_record_failure(meeting_id, self.stage, code, str(exc)))
         except Exception:
             logger.exception("Could not record the %s failure for meeting %s", self.stage, meeting_id)
+
+
+def _count_delivery(attempt: str) -> int:
+    """How often this attempt has been started. Best effort: without Redis there is no count."""
+    try:
+        client = redis.Redis.from_url(get_settings().redis_url, socket_connect_timeout=2, socket_timeout=2)
+        try:
+            key = f"mm:deliveries:{attempt}"
+            count = cast(int, client.incr(key))
+            client.expire(key, 86_400)
+            return count
+        finally:
+            client.close()
+    except Exception:
+        logger.warning("Could not count the delivery of task %s", attempt, exc_info=True)
+        return 1
 
 
 async def _record_failure(meeting_id: str, stage: str, code: str, message: str) -> None:
