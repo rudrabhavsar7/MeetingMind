@@ -25,10 +25,12 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     import tempfile
     from datetime import UTC, datetime
 
+    from sqlalchemy import delete
+
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
     from app.models.enums import MeetingStatus
-    from app.models.meeting import Meeting, MeetingParticipant
+    from app.models.meeting import Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
     from app.services.live_audio import assembled_key
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
@@ -55,6 +57,10 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             ):
                 return {"status": "skipped", "detail": "already_transcribed"}
 
+            # A finished meeting keeps its transcript: replacing it would also drop its search chunks.
+            if meeting.status == MeetingStatus.COMPLETED:
+                return {"status": "skipped", "detail": "already_completed"}
+
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()
             emit(meeting_id, "transcription_started")
@@ -73,6 +79,17 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                 diar_segments = diarization.get("segments", [])
                 for seg in diar_segments:
                     speaker_map[seg["speaker"]] = f"Speaker {seg['speaker'][-1:]}" if seg["speaker"] else "Unknown"
+
+                # Replace whatever an earlier run stored, in the same transaction as the new rows. The row
+                # lock makes a concurrent duplicate wait instead of adding a second copy.
+                await session.refresh(meeting, with_for_update=True)
+                await session.execute(delete(TranscriptChunk).where(TranscriptChunk.meeting_id == mid))
+                await session.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == mid))
+                await session.execute(
+                    delete(MeetingParticipant).where(
+                        MeetingParticipant.meeting_id == mid, MeetingParticipant.source_participant_id.is_(None)
+                    )
+                )
 
                 for idx, seg in enumerate(segments):
                     matched_speaker = "SPEAKER_00"

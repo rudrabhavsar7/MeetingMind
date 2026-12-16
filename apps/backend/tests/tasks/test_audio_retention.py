@@ -56,6 +56,12 @@ class FakeSession:
     async def commit(self) -> None:
         return None
 
+    async def refresh(self, _row: object, **_: object) -> None:
+        return None
+
+    async def execute(self, _statement: object) -> None:
+        return None
+
     def add(self, _row: object) -> None:
         return None
 
