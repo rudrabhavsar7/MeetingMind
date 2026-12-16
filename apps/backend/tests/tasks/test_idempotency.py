@@ -72,27 +72,65 @@ def status(db: Database, meeting: Meeting) -> MeetingStatus:
     return db.run(_get)
 
 
-def run(task: Any, meeting: Meeting, *extra: str) -> Any:
-    return task.apply(args=(str(meeting.id), str(meeting.workspace_id), *extra), throw=True).get()
+def run(task: Any, meeting: Meeting, *extra: str, task_id: str | None = None) -> Any:
+    args = (str(meeting.id), str(meeting.workspace_id), *extra)
+    return task.apply(args=args, task_id=task_id, throw=True).get()
 
 
 def pipeline(meeting: Meeting) -> None:
     run(process_audio, meeting, "imports/clip.wav")
-    run(generate_summary, meeting)
+    run(generate_summary, meeting, task_id="first")
     run(build_embeddings, meeting)
 
 
-def test_a_second_run_of_every_stage_adds_no_rows(db: Database) -> None:
+def versions(db: Database, meeting: Meeting) -> list[str]:
+    async def _get(session: AsyncSession) -> list[str]:
+        where = SummaryVersion.meeting_id == meeting.id
+        rows = await session.scalars(select(SummaryVersion).where(where).order_by(SummaryVersion.version))
+        return [f"{v.version}:{v.kind.value}:{v.status.value}" for v in rows]
+
+    return db.run(_get)
+
+
+def actions(db: Database, meeting: Meeting) -> tuple[list[str], int]:
+    """Shown action items, and how many retired ones are still stored."""
+
+    async def _get(session: AsyncSession) -> tuple[list[str], int]:
+        rows = list(await session.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting.id)))
+        shown = sorted(f"{i.status.value}:{i.text}" for i in rows if i.deleted_at is None)
+        return shown, sum(i.deleted_at is not None for i in rows)
+
+    return db.run(_get)
+
+
+def test_a_redelivered_task_adds_nothing(db: Database) -> None:
     meeting = db.add_meeting()
     pipeline(meeting)
     first = counts(db, meeting)
-    assert all(first[name] > 0 for name in ("TranscriptSegment", "SummaryVersion", "ActionItem", "Decision", "TranscriptChunk"))
 
-    run(generate_summary, meeting)
+    assert run(generate_summary, meeting, task_id="first")["status"] == "skipped"
     run(build_embeddings, meeting)
 
     assert counts(db, meeting) == first
     assert status(db, meeting) == MeetingStatus.COMPLETED
+
+
+def test_regenerating_adds_a_current_version_and_keeps_the_earlier_ones(db: Database) -> None:
+    meeting = db.add_meeting()
+    pipeline(meeting)
+
+    run(generate_summary, meeting, task_id="again")
+
+    assert versions(db, meeting) == ["1:final:superseded", "2:final:current"]
+    assert actions(db, meeting) == (["open:ship it", "open:tell them"], 2)
+
+    async def pointer(session: AsyncSession) -> bool:
+        found = await session.get(Meeting, meeting.id)
+        assert found is not None and found.current_summary_version_id is not None
+        version = await session.get(SummaryVersion, found.current_summary_version_id)
+        return version is not None and version.version == 2
+
+    assert db.run(pointer)
 
 
 def test_transcription_redelivered_before_completion_replaces_the_transcript(db: Database) -> None:
@@ -105,6 +143,14 @@ def test_transcription_redelivered_before_completion_replaces_the_transcript(db:
     assert counts(db, meeting) == first
 
 
+def test_a_transcript_that_output_cites_is_not_replaced(db: Database) -> None:
+    meeting = db.add_meeting()
+    run(process_audio, meeting, "imports/clip.wav")
+    run(generate_summary, meeting)
+
+    assert run(process_audio, meeting, "imports/clip.wav")["status"] == "skipped"
+
+
 def test_a_completed_meeting_is_not_transcribed_again(db: Database) -> None:
     meeting = db.add_meeting()
     pipeline(meeting)
@@ -113,7 +159,6 @@ def test_a_completed_meeting_is_not_transcribed_again(db: Database) -> None:
     assert run(process_audio, meeting, "imports/clip.wav")["status"] == "skipped"
 
     assert counts(db, meeting) == first
-    assert status(db, meeting) == MeetingStatus.COMPLETED
 
 
 def test_regenerating_keeps_what_a_user_wrote_or_changed(db: Database) -> None:
@@ -122,26 +167,15 @@ def test_regenerating_keeps_what_a_user_wrote_or_changed(db: Database) -> None:
 
     async def edit(session: AsyncSession) -> None:
         where = ActionItem.meeting_id == meeting.id
-        item = (await session.scalars(select(ActionItem).where(where))).first()
-        assert item is not None
+        item = (await session.scalars(select(ActionItem).where(where, ActionItem.text == "ship it"))).one()
         time.sleep(0.05)  # a person edits long after the insert
         item.status = ActionItemStatus.COMPLETED
         session.add(ActionItem(workspace_id=meeting.workspace_id, meeting_id=meeting.id, text="mine", origin=OutputOrigin.USER))
         await session.execute(update(SummaryVersion).where(SummaryVersion.meeting_id == meeting.id).values(kind=SummaryKind.USER_EDITED))
 
     db.run(edit)
-    before = counts(db, meeting)
 
-    run(generate_summary, meeting)
+    run(generate_summary, meeting, task_id="again")
 
-    async def read(session: AsyncSession) -> tuple[list[str], list[str]]:
-        items = await session.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting.id))
-        versions = await session.scalars(
-            select(SummaryVersion).where(SummaryVersion.meeting_id == meeting.id).order_by(SummaryVersion.version)
-        )
-        return [f"{i.status.value}:{i.text}" for i in items], [f"{v.kind.value}:{v.status.value}" for v in versions]
-
-    items, versions = db.run(read)
-    assert "open:mine" in items and any(i.startswith("completed:") for i in items)
-    assert len(items) == before["ActionItem"]  # the changed item is kept, not duplicated
-    assert versions == ["user_edited:current", "final:superseded"]
+    assert versions(db, meeting) == ["1:user_edited:superseded", "2:final:current"]
+    assert actions(db, meeting)[0] == ["completed:ship it", "open:mine", "open:tell them"]

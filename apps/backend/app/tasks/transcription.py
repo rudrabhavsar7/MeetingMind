@@ -32,10 +32,11 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     import tempfile
     from datetime import UTC, datetime
 
-    from sqlalchemy import delete
+    from sqlalchemy import delete, select
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
+    from app.models.ai import SummaryVersion
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
     from app.services.live_audio import assembled_key
@@ -67,6 +68,9 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             # A finished meeting keeps its transcript: replacing it would also drop its search chunks.
             if meeting.status == MeetingStatus.COMPLETED:
                 return {"status": "skipped", "detail": "already_completed"}
+            # Existing output cites these segments: replacing them would delete its citations.
+            if await session.scalar(select(SummaryVersion.id).where(SummaryVersion.meeting_id == mid).limit(1)):
+                return {"status": "skipped", "detail": "already_summarized"}
 
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()

@@ -62,6 +62,9 @@ class FakeSession:
     async def execute(self, _statement: object) -> None:
         return None
 
+    async def scalar(self, _statement: object) -> None:
+        return None
+
     def add(self, _row: object) -> None:
         return None
 

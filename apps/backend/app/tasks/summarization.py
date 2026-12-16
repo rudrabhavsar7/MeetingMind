@@ -20,7 +20,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     import asyncio
     from datetime import timedelta
 
-    from sqlalchemy import delete, func, select
+    from sqlalchemy import func, select, update
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
@@ -34,12 +34,17 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
     wid = uuid.UUID(workspace_id)
+    # A redelivery or retry keeps its task id, so the id says whether this request already has its version.
+    task_id = self.request.id
+    already_stored = select(SummaryVersionModel.id).where(SummaryVersionModel.meeting_id == mid, SummaryVersionModel.task_id == task_id)
 
     async def _run():
         async with AsyncSessionLocal() as session:
             meeting = await session.get(Meeting, mid)
             if not meeting:
                 return {"status": "error", "detail": "meeting_not_found"}
+            if task_id and await session.scalar(already_stored):
+                return {"status": "skipped", "detail": "already_summarized"}
 
             # Regenerating a finished meeting must not move it back to "processing".
             if meeting.status != MeetingStatus.COMPLETED:
@@ -65,30 +70,27 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             action_items = await llm.extract_action_items(mid, transcript_text)
             decisions = await llm.extract_decisions(mid, transcript_text)
 
-            # Replace the previous run's output in one transaction, keeping anything a user wrote or
-            # changed. The row lock makes a concurrent duplicate wait instead of adding a second copy.
+            # Earlier versions and their citations are kept (FR-028); the new one becomes current.
+            # The row lock makes a concurrent duplicate wait, then find the version already stored.
             await session.refresh(meeting, with_for_update=True)
+            if task_id and await session.scalar(already_stored):
+                return {"status": "skipped", "detail": "already_summarized"}
             latest_version = 1 + (
                 await session.scalar(select(func.max(SummaryVersionModel.version)).where(SummaryVersionModel.meeting_id == mid)) or 0
             )
-            meeting.current_summary_version_id = None
             await session.execute(
-                delete(SummaryVersionModel).where(
-                    SummaryVersionModel.meeting_id == mid,
-                    SummaryVersionModel.kind != SummaryKind.USER_EDITED,
-                    SummaryVersionModel.edited_by_user_id.is_(None),
-                )
-            )
-            user_summary = await session.scalar(
-                select(SummaryVersionModel.id).where(
-                    SummaryVersionModel.meeting_id == mid, SummaryVersionModel.status == SummaryStatus.CURRENT
-                )
+                update(SummaryVersionModel)
+                .where(SummaryVersionModel.meeting_id == mid, SummaryVersionModel.status == SummaryStatus.CURRENT)
+                .values(status=SummaryStatus.SUPERSEDED)
             )
 
-            # Rows nothing has touched since they were inserted are the model's own and replaceable.
+            # Action items and decisions have no versions: the model's untouched ones are retired with
+            # deleted_at, which hides them and keeps the rows and citations.
             untouched = timedelta(milliseconds=10)
+            now = utc_now()
             await session.execute(
-                delete(ActionItem).where(
+                update(ActionItem)
+                .where(
                     ActionItem.meeting_id == mid,
                     ActionItem.origin == OutputOrigin.AI,
                     ActionItem.status == ActionItemStatus.OPEN,
@@ -96,31 +98,40 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                     ActionItem.deleted_at.is_(None),
                     ActionItem.updated_at <= ActionItem.created_at + untouched,
                 )
+                .values(deleted_at=now, updated_at=now)
             )
             await session.execute(
-                delete(Decision).where(
+                update(Decision)
+                .where(
                     Decision.meeting_id == mid,
                     Decision.origin == OutputOrigin.AI,
                     Decision.updated_by_user_id.is_(None),
                     Decision.deleted_at.is_(None),
                     Decision.updated_at <= Decision.created_at + untouched,
                 )
+                .values(deleted_at=now, updated_at=now)
             )
-            kept_actions = set(await session.scalars(select(ActionItem.text).where(ActionItem.meeting_id == mid)))
-            kept_decisions = set(await session.scalars(select(Decision.text).where(Decision.meeting_id == mid)))
+            kept_actions = set(
+                await session.scalars(select(ActionItem.text).where(ActionItem.meeting_id == mid, ActionItem.deleted_at.is_(None)))
+            )
+            kept_decisions = set(
+                await session.scalars(select(Decision.text).where(Decision.meeting_id == mid, Decision.deleted_at.is_(None)))
+            )
 
             sv = SummaryVersionModel(
                 workspace_id=wid,
                 meeting_id=mid,
                 version=latest_version,
+                id=uuid.uuid4(),
                 kind=SummaryKind.FINAL,
                 executive_summary=summary.executive_summary,
                 key_points=summary.key_points if hasattr(summary, "key_points") else [],
-                status=SummaryStatus.SUPERSEDED if user_summary else SummaryStatus.CURRENT,
+                status=SummaryStatus.CURRENT,
+                task_id=task_id,
             )
             session.add(sv)
+            await session.flush()  # the meeting is about to point at this row
 
-            now = utc_now()
             for ai in action_items:
                 if ai.text in kept_actions:
                     continue
