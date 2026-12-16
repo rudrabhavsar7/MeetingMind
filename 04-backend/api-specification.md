@@ -96,22 +96,22 @@ v1 exposes one default workspace per deployment while retaining workspace-scoped
 * `POST /workspaces/{wid}/meetings/import-complete` -> Confirm imported recording upload and trigger batch processing.
 * `DELETE /workspaces/{wid}/meetings/{id}` -> Soft delete.
 
-### 4.5 Meeting Data (`/meetings/{meeting_id}/*`)
-For accessing the nested resources of a specific meeting. (Can omit workspace ID in path if the backend checks the meeting's workspace ownership against the user's JWT).
+### 4.5 Meeting Data (`/workspaces/{workspace_id}/meetings/{meeting_id}/*`)
+Nested resources of a specific meeting. They are workspace-scoped like every other meeting route: the backend checks the caller's membership and that the meeting belongs to the workspace. There are no flat `/meetings/{id}` routes.
 
-* `GET /meetings/{id}/transcript` -> Returns the list of `TranscriptSegments`.
-* `PATCH /meetings/{id}/transcript/speakers/{speaker_label}` -> Rename or map diarized speaker labels.
-* `GET /meetings/{id}/transcript/search` -> Search inside a single meeting transcript.
-* `GET /meetings/{id}/summaries` -> List immutable summary versions with citations.
-* `POST /meetings/{id}/summaries/regenerate` -> Queue idempotent summary regeneration without replacing the current version early.
-* `PATCH /meetings/{id}/summaries/{summary_version_id}` -> Create a new user-edited summary version.
-* `POST /meetings/{id}/ai-feedback` -> Store local feedback for a summary, action, or decision.
-* `GET /meetings/{id}/action-items`
-* `PATCH /meetings/{id}/action-items/{item_id}` -> E.g., marking complete.
-* `GET /meetings/{id}/decisions`
-* `GET /meetings/{id}/media-url` -> Return a signed media URL when retained media exists and policy allows access.
-* `GET /meetings/{id}/exports/markdown` -> Generate a local UTF-8 Markdown export of current visible meeting data.
-* `GET /meetings/{id}/status` -> HTTP polling fallback for processing status.
+* `GET /workspaces/{wid}/meetings/{id}/transcript` -> Returns the list of `TranscriptSegments`.
+* `PATCH /workspaces/{wid}/meetings/{id}/transcript/speakers/{speaker_label}` -> Rename or map diarized speaker labels.
+* `GET /workspaces/{wid}/meetings/{id}/transcript/search` -> Search inside a single meeting transcript.
+* `GET /workspaces/{wid}/meetings/{id}/summaries` -> List immutable summary versions with citations.
+* `POST /workspaces/{wid}/meetings/{id}/summaries/regenerate` -> Queue idempotent summary regeneration without replacing the current version early.
+* `PATCH /workspaces/{wid}/meetings/{id}/summaries/{summary_version_id}` -> Create a new user-edited summary version.
+* `POST /workspaces/{wid}/meetings/{id}/ai-feedback` -> Store local feedback for a summary, action, or decision.
+* `GET /workspaces/{wid}/meetings/{id}/action-items`
+* `PATCH /workspaces/{wid}/meetings/{id}/action-items/{item_id}` -> E.g., marking complete.
+* `GET /workspaces/{wid}/meetings/{id}/decisions`
+* `GET /workspaces/{wid}/meetings/{id}/media-url` -> Return a signed media URL when retained media exists and policy allows access.
+* `GET /workspaces/{wid}/meetings/{id}/exports/markdown` -> Generate a local UTF-8 Markdown export of current visible meeting data.
+* `GET /workspaces/{wid}/meetings/{id}/status` -> HTTP polling fallback for processing status.
 
 ### 4.6 Workspace Actions and Keyword Search
 
