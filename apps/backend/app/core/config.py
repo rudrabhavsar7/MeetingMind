@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     task_visibility_timeout_seconds: int = 10800
     # A task that keeps taking its worker down (out of memory) is given up on after this many starts.
     task_max_deliveries: int = 3
+    # The periodic sweeper (app/tasks/sweeper.py). A recording with no new audio for the idle
+    # timeout is ended and processed; this includes a capture left paused that long.
+    sweep_interval_seconds: int = 60
+    recording_idle_timeout_seconds: int = 1800
+    recording_no_audio_timeout_seconds: int = 21600
+    # Unfinished processing untouched for this long is queued again (default: after redelivery).
+    processing_stale_seconds: int | None = None
+    processing_max_requeues: int = 3
     storage_endpoint: str | None = None
     # Origin browsers use to reach object storage, for signed download URLs. Nginx proxies the
     # bucket there; `storage_endpoint` is only resolvable inside the Compose network.

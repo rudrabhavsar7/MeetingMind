@@ -15,7 +15,7 @@ def test_alembic_has_single_canonical_model_head() -> None:
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == ["a3c91d5e7b20"]
+    assert script.get_heads() == ["b8e2f4a1c907"]
 
 
 def test_initial_revision_includes_core_tables() -> None:

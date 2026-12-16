@@ -15,6 +15,7 @@ TASK_MODULES = [
     "app.tasks.summarization",
     "app.tasks.embedding",
     "app.tasks.retention",
+    "app.tasks.sweeper",
 ]
 
 DEFAULT_QUEUE = "default"
@@ -50,6 +51,13 @@ celery_app.conf.update(
     result_backend_transport_options={"visibility_timeout": visibility_timeout},
     worker_prefetch_multiplier=1,
     task_default_queue=DEFAULT_QUEUE,
+    beat_schedule={
+        "sweep-pipeline": {
+            "task": "app.tasks.sweeper.sweep_pipeline",
+            "schedule": settings.sweep_interval_seconds,
+            "options": {"expires": settings.sweep_interval_seconds},  # a backlog of sweeps is useless
+        }
+    },
     task_queues=[Queue(name) for name in ALL_QUEUES],
     task_routes={
         "app.tasks.live_audio.*": {"queue": TRANSCRIPTION_QUEUE},

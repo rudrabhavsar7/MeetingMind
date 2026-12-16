@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from aiobotocore.config import AioConfig
@@ -157,6 +158,21 @@ class StorageService:
             logger.error("Failed to list objects under %s: %s", prefix, exc)
             raise StorageError("Could not list objects") from exc
         return sorted(keys)
+
+    async def latest_modified(self, prefix: str) -> datetime | None:
+        """When the newest object under ``prefix`` was written, or None if there is none."""
+        client_kwargs = self._get_client_kwargs()
+        latest: datetime | None = None
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                paginator = client.get_paginator("list_objects_v2")
+                async for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                    for item in page.get("Contents", []):
+                        latest = max(latest or item["LastModified"], item["LastModified"])
+        except Exception as exc:
+            logger.error("Failed to list objects under %s: %s", prefix, exc)
+            raise StorageError("Could not list objects") from exc
+        return latest
 
     async def download_to_path(self, object_key: str, destination: str) -> None:
         """Stream an object to a local file without holding it in memory."""

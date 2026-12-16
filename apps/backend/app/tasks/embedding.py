@@ -99,6 +99,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             meeting.status = MeetingStatus.COMPLETED
             meeting.last_error_code = None
             meeting.last_error_message = None
+            meeting.processing_requested_at = None
             await session.commit()
             return {
                 "status": "completed",

@@ -86,6 +86,7 @@ async def _record_failure(meeting_id: str, stage: str, code: str, message: str) 
             emit(meeting_id, f"{stage}_failed", code=code)
             return
         meeting.status = MeetingStatus.FAILED
+        meeting.processing_requested_at = None
         meeting.last_error_code = code
         meeting.last_error_message = message[:500]
         await session.commit()
