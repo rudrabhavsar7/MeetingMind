@@ -110,7 +110,8 @@ export default function MeetingDetailClient() {
   const router = useRouter();
   const meetingId = params?.id;
   const { user } = useAuthStore();
-  const workspaceId = user?.workspaces?.[0]?.id ?? "default";
+  const userWorkspaceId = user?.workspaces?.[0]?.id;
+  const workspaceId = userWorkspaceId ?? "default";
 
   const [activeTab, setActiveTab] = useState<InsightsTab>("summary");
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
@@ -122,10 +123,10 @@ export default function MeetingDetailClient() {
 
   // ── Queries ────────────────────────────────────────────────────────────────
   const { data: meeting, isLoading: meetingLoading } = useMeeting(meetingId, workspaceId);
-  const { data: segments, isLoading: segmentsLoading } = useTranscriptSegments(meetingId);
-  const { data: actionItems, isLoading: actionsLoading } = useActionItems(meetingId);
-  const { data: decisions, isLoading: decisionsLoading } = useDecisions(meetingId);
-  const { data: summaryVersions, isLoading: summariesLoading } = useSummaryVersions(meetingId);
+  const { data: segments, isLoading: segmentsLoading } = useTranscriptSegments(meetingId, userWorkspaceId);
+  const { data: actionItems, isLoading: actionsLoading } = useActionItems(meetingId, userWorkspaceId);
+  const { data: decisions, isLoading: decisionsLoading } = useDecisions(meetingId, userWorkspaceId);
+  const { data: summaryVersions, isLoading: summariesLoading } = useSummaryVersions(meetingId, userWorkspaceId);
   const { mutate: regenerate, isPending: isRegenerating } = useRegenerateSummary();
   const { mutate: deleteMeeting, isPending: isDeleting } = useDeleteMeeting();
   const { mutate: renameSpeaker, isPending: isRenaming } = useRenameSpeaker();
@@ -155,7 +156,7 @@ export default function MeetingDetailClient() {
   function toggleActionItem(item: ActionItem) {
     const newStatus = item.status === "open" ? "completed" : "open";
     if (meetingId) {
-      patchItem({ meetingId, itemId: item.id, status: newStatus });
+      patchItem({ workspaceId, meetingId, itemId: item.id, status: newStatus });
     }
   }
 
@@ -172,7 +173,7 @@ export default function MeetingDetailClient() {
   function saveSpeakerName(speakerLabel: string) {
     if (!meetingId || !editSpeakerName.trim()) return;
     renameSpeaker(
-      { meetingId, speakerLabel, speakerName: editSpeakerName.trim() },
+      { workspaceId, meetingId, speakerLabel, speakerName: editSpeakerName.trim() },
       { onSuccess: () => { setEditingSpeaker(null); setEditSpeakerName(""); } }
     );
   }
@@ -565,7 +566,7 @@ export default function MeetingDetailClient() {
                     size="sm"
                     className="h-7 text-xs"
                     disabled={isRegenerating || !meetingId}
-                    onClick={() => meetingId && regenerate(meetingId)}
+                    onClick={() => meetingId && regenerate({ workspaceId, meetingId })}
                   >
                     {isRegenerating ? (
                       <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Regenerating…</>
