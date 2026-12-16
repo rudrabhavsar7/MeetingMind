@@ -294,6 +294,7 @@ async def generate_presigned_url(
 
     meeting = await meeting_service.create_meeting(
         workspace_id=workspace_id,
+        created_by_user_id=membership.user_id,
         title=payload.title,
         source_type=MeetingSourceType.STANDALONE_WEB_CAPTURE,  # Use generic for imports or add IMPORT enum
         source_app="file_import",
@@ -367,6 +368,7 @@ async def create_live_meeting(
 
     meeting = await meeting_service.create_meeting(
         workspace_id=workspace_id,
+        created_by_user_id=membership.user_id,
         title=payload.source_title or "Live Meeting",
         source_type=source_type,
         source_app=payload.source_app,
