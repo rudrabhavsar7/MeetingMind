@@ -14,6 +14,7 @@ TASK_MODULES = [
     "app.tasks.transcription",
     "app.tasks.summarization",
     "app.tasks.embedding",
+    "app.tasks.retention",
 ]
 
 DEFAULT_QUEUE = "default"

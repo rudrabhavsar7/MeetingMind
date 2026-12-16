@@ -8,6 +8,16 @@ from app.tasks.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
+def _schedule_purge(meeting_id: str, workspace_id: str) -> None:
+    """Queue deletion of the raw audio. A broker error must not fail a finished transcription."""
+    from app.tasks.retention import purge_live_audio
+
+    try:
+        purge_live_audio.delay(meeting_id, workspace_id)
+    except Exception:
+        logger.exception("Could not queue the audio purge for meeting %s; its audio is still stored", meeting_id)
+
+
 @celery_app.task(bind=True, name="app.tasks.transcription.process_audio", max_retries=3)
 def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> dict[str, object]:
     import asyncio
@@ -19,6 +29,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     from app.db.session import AsyncSessionLocal
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant
+    from app.services.live_audio import assembled_key
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
     from app.tasks.events import emit, emit_failure
@@ -26,6 +37,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
     wid = uuid.UUID(workspace_id)
+    is_live_audio = object_key == assembled_key(wid, mid)
 
     async def _run():
         async with AsyncSessionLocal() as session:
@@ -33,6 +45,15 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             if not meeting:
                 logger.error("Meeting %s not found", meeting_id)
                 return {"status": "error", "detail": "meeting_not_found"}
+
+            # A redelivery after success must not fail the meeting because its audio was purged.
+            if (
+                is_live_audio
+                and not meeting.raw_audio_retained
+                and meeting.status in (MeetingStatus.ANALYZING, MeetingStatus.COMPLETED)
+                and not await StorageService(settings).object_exists(object_key)
+            ):
+                return {"status": "skipped", "detail": "already_transcribed"}
 
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()
@@ -82,6 +103,8 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                 meeting.duration_seconds = int((meeting.ended_at - meeting.started_at).total_seconds()) if meeting.ended_at else None
                 await session.commit()
                 emit(meeting_id, "transcription_completed", segments=len(segments))
+                if is_live_audio and not meeting.raw_audio_retained:
+                    _schedule_purge(meeting_id, workspace_id)
 
                 return {
                     "status": "completed",

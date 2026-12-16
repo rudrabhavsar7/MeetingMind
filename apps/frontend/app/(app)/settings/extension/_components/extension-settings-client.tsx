@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { useWorkspaceDetail } from "@/lib/queries/workspace";
 import { useAuthStore } from "@/stores/auth-store";
 
 type ConnectionStatus = "connected" | "disconnected" | "pending";
@@ -23,7 +24,8 @@ export default function ExtensionSettingsClient() {
 
   // In a real implementation, connection status comes from the extension heartbeat API
   const status: ConnectionStatus = "disconnected" as ConnectionStatus;
-  const retainAudio = false;
+  const { data: workspace } = useWorkspaceDetail(defaultWorkspace?.id);
+  const retainAudio = workspace?.raw_audio_retention_days != null;
 
   const isConnected = status === "connected";
 
@@ -131,7 +133,7 @@ export default function ExtensionSettingsClient() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className={cn(
+          {workspace && <div className={cn(
             "rounded-lg border p-4 flex items-start gap-3",
             retainAudio ? "border-amber-500/30 bg-amber-500/5" : "border-border bg-muted/20"
           )}>
@@ -146,7 +148,7 @@ export default function ExtensionSettingsClient() {
                   : "Only transcripts and AI-generated insights are stored. Raw audio is discarded immediately after transcription."}
               </p>
             </div>
-          </div>
+          </div>}
           <p className="text-xs text-muted-foreground mt-3">
             To change this policy, contact your workspace administrator or visit{" "}
             <a href="/settings/workspace" className="text-primary hover:underline">
