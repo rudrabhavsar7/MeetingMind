@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://meetingmind:meetingmind@localhost:5432/meetingmind"
     redis_url: str = "redis://localhost:6379/0"
     storage_endpoint: str | None = None
+    # Origin browsers use to reach object storage, for signed download URLs. Nginx proxies the
+    # bucket there; `storage_endpoint` is only resolvable inside the Compose network.
+    storage_public_endpoint: str | None = None
     storage_bucket: str = "meetingmind"
     storage_access_key: str | None = None
     storage_secret_key: SecretStr | None = None

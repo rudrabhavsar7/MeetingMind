@@ -109,7 +109,7 @@ Nested resources of a specific meeting. They are workspace-scoped like every oth
 * `GET /workspaces/{wid}/meetings/{id}/action-items`
 * `PATCH /workspaces/{wid}/meetings/{id}/action-items/{item_id}` -> E.g., marking complete.
 * `GET /workspaces/{wid}/meetings/{id}/decisions`
-* `GET /workspaces/{wid}/meetings/{id}/media-url` -> Return a signed media URL when retained media exists and policy allows access.
+* `GET /workspaces/{wid}/meetings/{id}/media-url` -> Return `{ meeting_id, media_url }`, a signed URL on the public origin (Nginx proxies the storage bucket). 404 when no recording is stored.
 * `GET /workspaces/{wid}/meetings/{id}/exports/markdown` -> Generate a local UTF-8 Markdown export of current visible meeting data.
 * `GET /workspaces/{wid}/meetings/{id}/status` -> HTTP polling fallback for processing status.
 
@@ -118,10 +118,10 @@ Nested resources of a specific meeting. They are workspace-scoped like every oth
 * `GET /workspaces/{wid}/action-items` -> Cursor-paginated workspace action tracker with status/assignee/meeting filters.
 * `GET /workspaces/{wid}/search?q=...` -> Non-LLM full-text search over meeting titles and final transcript segments.
 
-### 4.7 AI & RAG (`/workspaces/{workspace_id}/ai`)
-* `POST /workspaces/{wid}/ai/chat` 
-  * **Payload:** `{ "query": "What was the budget for Q3?", "meeting_ids": ["uuid-1", "uuid-2"] }`
-  * **Response:** Server-Sent Events (SSE) stream for real-time text generation, OR a JSON response if streaming is disabled.
+### 4.7 AI & RAG (`/workspaces/{workspace_id}/rag`)
+* `POST /workspaces/{wid}/rag/chat`
+  * **Payload:** `{ "question": "What was the budget for Q3?", "meeting_ids": ["uuid-1"], "limit": 5 }` (`meeting_ids` and `limit` are optional)
+  * **Response:** JSON `{ "answer": "...", "citations": [{ "meeting_id", "meeting_title", "meeting_date", "chunk_id", "text", "score", "start_time", "end_time" }] }`. Streaming (SSE) is not implemented.
 * `GET /meetings/{meeting_id}/citations/{segment_id}` -> Optional citation resolver for transcript jump targets when the frontend does not already have the cited segment cached.
 
 ## 5. Extension Capture Strategy

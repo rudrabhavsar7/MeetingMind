@@ -41,7 +41,7 @@ const responses: Record<string, unknown> = {
       title: "Planning call",
       status: "completed",
       source_app: "google_meet",
-      source_url: null,
+      source_url: "https://meet.google.com/abc-defg-hij",
       duration_seconds: 206,
       participant_count: 2,
       started_at: "2026-12-16T09:00:00Z",
@@ -99,6 +99,7 @@ const responses: Record<string, unknown> = {
       },
     ],
   },
+  [`get ${BASE}/media-url`]: { meeting_id: "m1", media_url: "http://localhost/meetingmind/audio.wav?X" },
   [`patch ${BASE}/action-items/a1`]: {
     id: "a1",
     text: "Write the release notes",
@@ -165,6 +166,29 @@ describe("meeting detail page", () => {
     expect(screen.getByRole("button", { name: /View in transcript/ })).toBeInTheDocument();
 
     expect(notFound).toEqual([]);
+  });
+
+  it("plays the stored recording, not the meeting app URL", async () => {
+    renderPage();
+
+    const player = await screen.findByLabelText("Meeting recording");
+
+    expect(player).toHaveAttribute("src", "http://localhost/meetingmind/audio.wav?X");
+  });
+
+  it("shows no player when the meeting has no recording", async () => {
+    const key = `get ${BASE}/media-url`;
+    const saved = responses[key];
+    delete responses[key];
+    try {
+      renderPage();
+      await screen.findByText("The team agreed the release plan.");
+      await waitFor(() => expect(notFound).toEqual([key]));
+
+      expect(screen.queryByLabelText("Meeting recording")).not.toBeInTheDocument();
+    } finally {
+      responses[key] = saved;
+    }
   });
 
   it("completes an action item and regenerates the summary on the same routes", async () => {

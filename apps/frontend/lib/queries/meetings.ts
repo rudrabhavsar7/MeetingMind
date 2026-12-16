@@ -37,6 +37,7 @@ export const meetingKeys = {
     [...meetingKeys.all, "decisions", meetingId] as const,
   summaries: (meetingId: string) =>
     [...meetingKeys.all, "summaries", meetingId] as const,
+  media: (meetingId: string) => [...meetingKeys.all, "media", meetingId] as const,
 };
 
 // ─── Meetings List ──────────────────────────────────────────────────────────
@@ -186,6 +187,26 @@ export function useDecisions(
     enabled: !!meetingId && !!workspaceId,
     staleTime: 60_000,
     ...options,
+  });
+}
+
+// ─── Recording ──────────────────────────────────────────────────────────────
+
+/** Short-lived signed URL of the stored audio. Meetings without a recording return 404. */
+export function useMediaUrl(meetingId: string | undefined, workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: meetingKeys.media(meetingId ?? ""),
+    queryFn: async () => {
+      const { data } = await apiClient.get<{ media_url: string }>(
+        `${meetingPath(workspaceId!, meetingId!)}/media-url`
+      );
+      return data.media_url;
+    },
+    enabled: !!meetingId && !!workspaceId,
+    retry: false,
+    // The URL is signed for an hour; refetching sooner would restart playback.
+    staleTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
