@@ -129,9 +129,11 @@ class StorageService:
         try:
             async with self._session.create_client(**client_kwargs) as client:
                 response = await client.get_object(Bucket=self.bucket, Key=object_key)
-                async with response["Body"] as stream:
+                # `async with body` yields the raw aiohttp response, whose read() takes no size.
+                body = response["Body"]
+                async with body:
                     with open(destination, "wb") as handle:
-                        while chunk := await stream.read(1024 * 1024):
+                        while chunk := await body.read(1024 * 1024):
                             handle.write(chunk)
         except Exception as exc:
             logger.error("Failed to download %s: %s", object_key, exc)
