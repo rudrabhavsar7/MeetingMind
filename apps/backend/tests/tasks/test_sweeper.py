@@ -10,8 +10,8 @@ import pytest
 from sqlalchemy import update
 
 from app.core.config import get_settings
-from app.models import Meeting
-from app.models.enums import MeetingStatus
+from app.models import Meeting, SummaryVersion
+from app.models.enums import MeetingStatus, SummaryKind, SummaryStatus
 from app.services.processing import request_processing
 from app.services.storage import StorageService
 from app.tasks import pipeline
@@ -129,3 +129,55 @@ def test_the_idle_cutoff_is_configurable(db: Database, broker: Broker, audio: di
 
     monkeypatch.setattr(get_settings(), "live_idle_timeout_minutes", 5)
     assert sweep_pipeline()["closed"] == 1
+
+
+def test_a_dry_run_reports_without_changing_anything(
+    db: Database, broker: Broker, audio: dict[str, datetime], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(get_settings(), "sweeper_dry_run", True)
+    unqueued = db.add_meeting()
+    set_fields(db, unqueued, processing_requested_at=LONG_AGO)
+    stalled = db.add_meeting(status=MeetingStatus.ANALYZING)
+    set_fields(db, stalled, updated_at=LONG_AGO)
+    idle = db.add_meeting(status=MeetingStatus.RECORDING)
+    audio[str(idle.id)] = LONG_AGO
+    silent = db.add_meeting(status=MeetingStatus.RECORDING, created_at=LONG_AGO)
+    before = {m.id: (read(db, m).status, read(db, m).updated_at) for m in (unqueued, stalled, idle, silent)}
+
+    assert sweep_pipeline() == {"queued": 1, "restarted": 1, "failed": 0, "closed": 2}
+
+    assert broker.queued == []
+    assert {m.id: (read(db, m).status, read(db, m).updated_at) for m in (unqueued, stalled, idle, silent)} == before
+    for meeting in (unqueued, stalled, idle, silent):
+        assert str(meeting.id) in caplog.text
+    assert "would delete its raw audio" in caplog.text
+
+
+def test_a_stalled_meeting_with_a_summary_is_only_indexed_again(
+    db: Database, broker: Broker, audio: dict[str, datetime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    indexed: list[str] = []
+    monkeypatch.setattr(
+        "app.tasks.embedding.build_embeddings.si",
+        lambda meeting_id, _w: SimpleNamespace(apply_async=lambda: indexed.append(meeting_id) or SimpleNamespace(id="t")),
+    )
+    meeting = db.add_meeting(status=MeetingStatus.ANALYZING)
+
+    async def add_summary(session: Any) -> None:
+        session.add(
+            SummaryVersion(
+                workspace_id=meeting.workspace_id,
+                meeting_id=meeting.id,
+                version=1,
+                kind=SummaryKind.FINAL,
+                executive_summary="s",
+                status=SummaryStatus.CURRENT,
+            )
+        )
+
+    db.run(add_summary)
+    set_fields(db, meeting, updated_at=LONG_AGO)
+
+    sweep_pipeline()
+
+    assert indexed == [str(meeting.id)] and broker.queued == []

@@ -29,13 +29,19 @@ def awaiting_queue(meeting: Meeting) -> bool:
     return meeting.processing_requested_at is not None and meeting.processing_queued_at is None
 
 
-def queue_processing(meeting: Meeting) -> str | None:
-    """Queue the pipeline and stamp the meeting. Returns None if the broker cannot be reached."""
+def queue_processing(meeting: Meeting, only_embeddings: bool = False) -> str | None:
+    """Queue the pipeline and stamp the meeting. Returns None if the broker cannot be reached.
+
+    ``only_embeddings`` is for a meeting that already has its summary and just needs indexing.
+    """
+    from app.tasks.embedding import build_embeddings
     from app.tasks.pipeline import build_live_processing_chain, build_processing_chain
 
     meeting_id, workspace_id = str(meeting.id), str(meeting.workspace_id)
     try:
-        if meeting.processing_input_key:
+        if only_embeddings:
+            chain = build_embeddings.si(meeting_id, workspace_id)
+        elif meeting.processing_input_key:
             chain = build_processing_chain(meeting_id, workspace_id, meeting.processing_input_key)
         else:
             chain = build_live_processing_chain(meeting_id, workspace_id)
