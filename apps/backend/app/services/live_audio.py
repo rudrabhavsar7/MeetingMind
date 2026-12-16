@@ -20,6 +20,8 @@ MAGIC = b"MM01"
 HEADER = struct.Struct(">4sIQHH")  # magic, sequence, start_ms, duration_ms, flags
 HEADER_BYTES = HEADER.size  # 20
 MAX_PCM_BYTES = 16_000  # 500 ms of 16 kHz mono s16le
+MAX_SEQUENCE = 0xFFFF_FFFF
+MAX_TRACKED_GAPS = 1_000  # bounds memory if a client floods audio_gap messages
 SAMPLE_RATE_HZ = 16_000
 BYTES_PER_MS = SAMPLE_RATE_HZ * 2 // 1000  # 32
 
@@ -79,6 +81,7 @@ class LiveAudioWriter:
         self._pending: list[Frame] = []
         self._seen: set[int] = set()
         self._durable: set[int] = set()
+        self._gaps: list[tuple[int, int]] = []  # sequence ranges the client says it will never send
         self.highest_contiguous = resume_from_sequence - 1
 
     @property
@@ -92,6 +95,29 @@ class LiveAudioWriter:
         self._seen.add(frame.sequence)
         self._pending.append(frame)
         return True
+
+    def skip(self, from_sequence: object, to_sequence: object) -> bool:
+        """Record an ``audio_gap`` so acknowledgement can move past frames that will never arrive."""
+        if not isinstance(from_sequence, int) or not isinstance(to_sequence, int):
+            return False
+        if not 0 <= from_sequence <= to_sequence <= MAX_SEQUENCE:
+            return False
+        if to_sequence <= self.highest_contiguous or len(self._gaps) >= MAX_TRACKED_GAPS:
+            return False
+        self._gaps.append((from_sequence, to_sequence))
+        return True
+
+    def _advance(self) -> None:
+        while True:
+            next_sequence = self.highest_contiguous + 1
+            gap_end = max((end for start, end in self._gaps if start <= next_sequence <= end), default=None)
+            if next_sequence in self._durable:
+                self.highest_contiguous = next_sequence
+                self._durable.discard(next_sequence)
+            elif gap_end is not None:
+                self.highest_contiguous = gap_end
+            else:
+                return
 
     async def flush(self) -> int:
         """Persist buffered frames; returns ``highest_contiguous_sequence`` of durable frames.
@@ -108,9 +134,7 @@ class LiveAudioWriter:
                 # Drop only what is stored, so a failure on a later run keeps the rest buffered.
                 stored = {f.sequence for f in run}
                 self._pending = [f for f in self._pending if f.sequence not in stored]
-            while self.highest_contiguous + 1 in self._durable:
-                self.highest_contiguous += 1
-                self._durable.discard(self.highest_contiguous)
+        self._advance()
         return self.highest_contiguous
 
 

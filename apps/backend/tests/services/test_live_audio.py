@@ -128,3 +128,28 @@ def test_assemble_zero_fills_gaps_and_trims_overlap(tmp_path: Path) -> None:
     gap = data[1500 * BYTES_PER_MS : 3000 * BYTES_PER_MS]
     assert set(gap) == {0}
     assert struct.unpack("<h", data[:2])[0] == 1
+
+
+async def test_reported_gap_lets_the_ack_move_past_lost_frames() -> None:
+    writer = LiveAudioWriter(FakeSink(), uuid.uuid4(), uuid.uuid4())
+    writer.add(make_frame(0, 0))
+    writer.add(make_frame(3, 1500))
+    assert await writer.flush() == 0
+
+    assert writer.skip(1, 2)
+    assert await writer.flush() == 3
+
+
+async def test_gap_reported_before_earlier_frames_are_stored() -> None:
+    writer = LiveAudioWriter(FakeSink(), uuid.uuid4(), uuid.uuid4())
+    assert writer.skip(1, 2)
+    assert await writer.flush() == -1  # frame 0 is still outstanding
+    writer.add(make_frame(0, 0))
+    assert await writer.flush() == 2
+
+
+@pytest.mark.parametrize("bounds", [(3, 1), (-1, 2), ("1", 2), (None, None), (0, 2**32)])
+async def test_invalid_gap_is_ignored(bounds: tuple[object, object]) -> None:
+    writer = LiveAudioWriter(FakeSink(), uuid.uuid4(), uuid.uuid4())
+    assert not writer.skip(*bounds)
+    assert await writer.flush() == -1

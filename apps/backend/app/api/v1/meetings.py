@@ -586,6 +586,9 @@ async def meeting_stream(
                     continue
                 if isinstance(control, dict) and control.get("type") == "ping":
                     await send({"type": "pong", "nonce": control.get("nonce")})
+                elif isinstance(control, dict) and control.get("type") == "audio_gap":
+                    if writer.skip(control.get("from_sequence"), control.get("to_sequence")):
+                        logger.warning("Client reported lost audio for meeting %s", meeting_id)
     except WebSocketDisconnect:
         pass
     finally:
