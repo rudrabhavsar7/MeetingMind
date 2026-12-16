@@ -286,14 +286,16 @@ services:
     # GPU: add the NVIDIA device reservation under deploy.resources.reservations.devices
     # (see 05-devops/docker.md).
 
-  # One-shot: pull the models (cached in the ollamadata volume; a no-op after the first run).
+  # One-shot: download any model not yet in the ollamadata volume (works offline once cached).
   ollama-init:
     image: ollama/ollama:0.5.4
-    entrypoint: ["sh", "-c"]
-    command:
-      - ollama pull "$${LLM_MODEL}" && ollama pull "$${EMBEDDING_MODEL}"
+    entrypoint: ["sh", "/ollama-init.sh"]
+    volumes:
+      - ./scripts/ollama-init.sh:/ollama-init.sh:ro
     environment:
       OLLAMA_HOST: http://ollama:11434
+      LLM_PROVIDER: ${MEETINGMIND_LLM_PROVIDER:-ollama}
+      EMBEDDING_PROVIDER: ${MEETINGMIND_EMBEDDING_PROVIDER:-ollama}
       LLM_MODEL: ${MEETINGMIND_LLM_MODEL:-llama3.2:1b}
       EMBEDDING_MODEL: ${MEETINGMIND_EMBEDDING_MODEL:-nomic-embed-text}
     depends_on:

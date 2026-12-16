@@ -42,6 +42,12 @@ Development may publish database/Redis/MinIO ports to loopback only, mount sourc
 - Apply CPU/memory limits and GPU reservations based on measured capacity; prevent one model process from exhausting the host.
 - Run Alembic as a controlled one-off release step, not concurrently from every API replica.
 
+## Model downloads
+
+`ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
+and only for providers set to `ollama`. With the models cached, the stack starts without internet access.
+A cached model is never refreshed; to update one: `docker compose exec ollama ollama pull <model>`.
+
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
