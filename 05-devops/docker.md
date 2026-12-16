@@ -30,7 +30,7 @@ Persistent named volumes cover PostgreSQL, MinIO, and model data. Temporary proc
 
 ## 4. Development Profile
 
-Development may publish database/Redis/MinIO ports to loopback only, mount source code, and use reload commands. It uses disposable data and safe placeholder secrets. Production must never use reload servers, bind internal services publicly, mount the source tree, or contain default passwords.
+The development override publishes every port, Nginx included, on loopback only; the base file alone publishes Nginx on all interfaces. `make up` first lists every busy host port (`scripts/check-ports.py`), then starts the stack. Development may publish database/Redis/MinIO ports to loopback only, mount source code, and use reload commands. It uses disposable data and safe placeholder secrets. Production must never use reload servers, bind internal services publicly, mount the source tree, or contain default passwords.
 
 ## 5. Image and Runtime Rules
 
