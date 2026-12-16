@@ -166,3 +166,33 @@ Clean copy of the working tree (`git ls-files -co --exclude-standard`), `.env` g
 Final state (`docker compose ps -a`): api, frontend, minio, nginx, ollama, postgres, redis, worker healthy;
 migrate, minio-init, ollama-init, seed exited 0. `GET /api/v1/health/ready` → database/redis/storage `ok`;
 login with the seeded owner → HTTP 200; seeded chunks: 3 rows, 768 dimensions (real `nomic-embed-text` embeddings).
+
+## Live capture end to end (2026-12-16)
+
+Measured on a local merge of `enhance/v1`, `feature/live-audio-handoff` (PR #24) and `fix/e2e-blockers`.
+Clip: first 60 s of the LibriVox "Gettysburg Address" (URL above). CPU only, `base` Whisper,
+`llama3.2:1b`, `nomic-embed-text`, diarization off. Client: `apps/backend/scripts/e2e_live_capture.py`.
+
+Before (merge of the two branches, no fixes), found by running the flow:
+
+| Step | Result |
+|---|---|
+| `POST /extension/connect` | 500 (membership looked up by a non-existent composite key) |
+| `POST /meetings/live` | 500 (`created_by_user_id` not set) |
+| pipeline-events through Nginx | 404 (no upgrade headers) |
+| Transcription | crashed (storage download, then no event loop after assembly) |
+| Task statuses | not in the Postgres enums, so runs and their failure handler both failed |
+| `GET /summaries` | 500 (lazy load) |
+| Summary | "Summary generation failed." with status `completed` (output not JSON) |
+| Lost audio / reconnect | acknowledgements froze (ack 9 and 8 of 29) |
+
+After, one run each:
+
+| Scenario | Command suffix | Last ack / last frame | `/end` to `meeting_completed` |
+|---|---|---|---|
+| Real-time stream | (none) | 119 / 119 | 26.1 s |
+| Socket dropped at 20 s | `--drop-after 20 --speed 4` | 119 / 119 | 42.2 s |
+| 8 frames lost | `--gap 40:47 --speed 4` | 119 / 119 | 24.8 s |
+
+The first pipeline run on an empty model cache took longer (59.8 s, Whisper download included).
+Backend tests: 178 passed on the plain merge, 199 after the fixes (`pytest -q`); extension 28 (`npm test`).

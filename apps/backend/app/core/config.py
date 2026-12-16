@@ -47,6 +47,14 @@ class Settings(BaseSettings):
     seed_workspace_slug: str = "meetingmind"
     seed_sample_meeting: bool = True
 
+    stream_token_ttl_seconds: int = 900
+    # Live audio is persisted to object storage in short parts so any API process (or a restart)
+    # can pick a meeting up again; frames are acknowledged only once their part is stored.
+    live_audio_flush_seconds: float = 1.0
+    # Optional public origin used to build wss:// stream URLs (e.g. https://demo.example.com);
+    # when unset the URL is derived from the request's Host / X-Forwarded-* headers.
+    public_base_url: str | None = None
+
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False
     stt_model_size: str = "base"

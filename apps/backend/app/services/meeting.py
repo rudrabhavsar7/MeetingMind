@@ -137,6 +137,9 @@ class MeetingService:
     async def get_meeting(self, meeting_id: uuid.UUID) -> Meeting | None:
         return await self._repository.get_meeting_by_id(meeting_id)
 
+    async def update_meeting(self, meeting: Meeting) -> Meeting:
+        return await self._repository.update_meeting(meeting)
+
     async def update_status(self, meeting_id: uuid.UUID, status: MeetingStatus) -> Meeting | None:
         meeting = await self._repository.get_meeting_by_id(meeting_id)
         if meeting:

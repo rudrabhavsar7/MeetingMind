@@ -20,6 +20,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     from app.models.enums import MeetingStatus, SummaryKind, SummaryStatus
     from app.models.meeting import Meeting, TranscriptSegment
     from app.services.ai import MockLLMService, OllamaLLMService, OpenAILLMService
+    from app.tasks.events import emit, emit_failure
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -33,6 +34,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
 
             meeting.status = MeetingStatus.ANALYZING
             await session.commit()
+            emit(meeting_id, "summarization_started")
 
             llm: MockLLMService | OllamaLLMService | OpenAILLMService
             if settings.use_mock_ai or settings.llm_provider == "mock":
@@ -89,6 +91,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 meeting.current_summary_version_id = sv.id
                 meeting.status = MeetingStatus.COMPLETED
                 await session.commit()
+                emit(meeting_id, "summarization_completed", action_items=len(action_items), decisions=len(decisions))
 
                 return {
                     "status": "completed",
@@ -103,6 +106,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 meeting.last_error_message = str(exc)[:500]
                 await session.commit()
                 logger.exception("Summarization failed for meeting %s", meeting_id)
+                emit_failure(self, meeting_id, "summarization", "SUMMARIZATION_FAILED")
                 raise self.retry(exc=exc, countdown=60) from exc
 
     return asyncio.get_event_loop().run_until_complete(_run())

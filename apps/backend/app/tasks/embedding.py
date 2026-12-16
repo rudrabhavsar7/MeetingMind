@@ -18,6 +18,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     from app.db.session import AsyncSessionLocal
     from app.models.meeting import Meeting, TranscriptChunk, TranscriptSegment
     from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService, chunk_transcript
+    from app.tasks.events import emit
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -90,4 +91,14 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 "chunks_created": len(chunked),
             }
 
-    return asyncio.get_event_loop().run_until_complete(_run())
+    emit(meeting_id, "embedding_started")
+    try:
+        result = asyncio.get_event_loop().run_until_complete(_run())
+    except Exception:
+        # No retry policy here yet (Celery reliability work); report the failure immediately.
+        emit(meeting_id, "embedding_failed", code="EMBEDDING_FAILED")
+        emit(meeting_id, "meeting_failed", code="EMBEDDING_FAILED")
+        raise
+    emit(meeting_id, "embedding_completed", chunks=result.get("chunks_created", 0))
+    emit(meeting_id, "meeting_completed")
+    return result
