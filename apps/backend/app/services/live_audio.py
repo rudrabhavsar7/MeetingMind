@@ -51,6 +51,11 @@ def parse_frame(message: bytes) -> Frame:
     return Frame(sequence=sequence, start_ms=start_ms, duration_ms=duration_ms, flags=flags, pcm=pcm)
 
 
+def live_prefix(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
+    """Everything captured live for a meeting: the parts and the assembled WAV."""
+    return f"workspaces/{workspace_id}/meetings/{meeting_id}/live/"
+
+
 def parts_prefix(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
     return f"workspaces/{workspace_id}/meetings/{meeting_id}/live/parts/"
 
