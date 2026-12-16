@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     smtp_from_email: str | None = None
     smtp_timeout_seconds: int = 10
 
+    # First-run seeding (python -m app.cli.seed). With no password set, no account is created and the
+    # first visitor completes the normal bootstrap flow in the console instead.
+    seed_admin_email: str | None = None
+    seed_admin_password: SecretStr | None = None
+    seed_admin_name: str = "MeetingMind Admin"
+    seed_workspace_name: str = "MeetingMind"
+    seed_workspace_slug: str = "meetingmind"
+    seed_sample_meeting: bool = True
+
     stream_token_ttl_seconds: int = 900
     # Live audio is persisted to object storage in short parts so any API process (or a restart)
     # can pick a meeting up again; frames are acknowledged only once their part is stored.
@@ -43,7 +52,8 @@ class Settings(BaseSettings):
     # when unset the URL is derived from the request's Host / X-Forwarded-* headers.
     public_base_url: str | None = None
 
-    use_mock_ai: bool = True
+    # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
+    use_mock_ai: bool = False
     stt_model_size: str = "base"
     stt_device: str = "cpu"
     stt_language: str | None = None
@@ -52,11 +62,11 @@ class Settings(BaseSettings):
     diarization_enabled: bool = True
     diarization_model: str = "pyannote/speaker-diarization-3.1"
     diarization_huggingface_token: SecretStr | None = None
-    llm_provider: Literal["ollama", "openai", "mock"] = "mock"
-    llm_model: str = "llama3.2"
+    llm_provider: Literal["ollama", "openai", "mock"] = "ollama"
+    llm_model: str = "llama3.2:1b"
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
-    embedding_provider: Literal["ollama", "openai", "mock"] = "mock"
+    embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
 

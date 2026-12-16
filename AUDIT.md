@@ -94,9 +94,12 @@ Routes send to queues `transcription` and `ai` (`celery_app.py`), while the Comp
 - `stream_url` is the placeholder `wss://host/...`.
 
 ### 4.5 Pipeline events **[read]**
-`PipelineEventBroadcaster.subscribe()` returns a Redis `PubSub` object, but the WebSocket handler
-treats it as an `asyncio.Queue` (`queue.get()`), which raises `AttributeError` (swallowed by a broad
-`except`). Nothing calls `publish()` anywhere. The `/pipeline-events` socket is also unauthenticated.
+The handler uses `InMemoryPipelineBroadcaster`, which is **process-local**: events published by a
+Celery worker (a separate process) can never reach an API WebSocket. In any case nothing calls
+`publish()` anywhere, so no event is ever sent. The `/pipeline-events` socket is also
+unauthenticated. *(Correction: an earlier draft of this report claimed the handler called
+`.get()` on a Redis `PubSub` object and crashed. That is true only of the unused Redis class; the
+live code path uses the in-memory broadcaster, so the real defect is the process boundary.)*
 
 ### 4.6 Task logic **[read]**
 - Not idempotent: a retry re-inserts all transcript segments/participants/action items.
@@ -113,6 +116,19 @@ treats it as an `asyncio.Queue` (`queue.get()`), which raises `AttributeError` (
 The model has a column no migration creates, so any query touching it fails on a real database.
 `tests/db/test_migrations.py` only greps migration text and checks the head revision string; it
 never runs a migration.
+
+### 4.8 Found while fixing (not in the first pass)
+- **`import pyannote.audio` fails** in the locked environment (`torchaudio` has no
+  `AudioMetaData`; pyannote-audio 3.x needs torchaudio < 2.9). Diarization could never load.
+- **The extension's Stop button calls `POST .../meetings/{id}/end`, which does not exist** (404).
+- **The extension authenticates `/live` and `/stream-token` with an opaque extension-session token**,
+  but `get_current_user` only accepts JWTs, so a capture can never start.
+- **The pinned `minio/minio:RELEASE.2024-12-18T13-15-44Z` image cannot be pulled** (Docker Hub:
+  repository not found; Quay: 401). `docker compose up` fails at the MinIO service for everyone.
+  Other pinned images (`ollama/ollama:0.5.4`, `pgvector/pgvector:pg16`, `redis:7-alpine`,
+  `nginx:1.27-alpine`) are pullable.
+- `MockSTTService.transcribe_batch` returns `[]`, so with the default `use_mock_ai=true` the whole
+  pipeline produces an empty transcript and an empty summary.
 
 ## 5. Infrastructure review
 
@@ -263,6 +279,11 @@ frontend); I'll lay out the free-tier limits before you decide.
 DB (Alembic CI check, HNSW vs IVFFlat benchmark, backup/restore), load test. Every number will
 come with its command.
 
+**Phase 4 additions (approved):**
+- *Celery reliability* also includes a **reconciliation job**: a periodic task (Celery beat) that closes meetings stuck in `recording` with no new audio parts for N minutes (configurable), marking them `failed`/`ended` and queuing finalisation if audio exists.
+- *Object storage*: **evaluate RustFS and Garage** as maintained MinIO replacements (upstream MinIO community stopped publishing images and archived its repo; we run a digest-pinned Chainguard build meanwhile). Deliverable: a backend-agnostic S3 compatibility test (put/get, multipart, presigned URLs, healthcheck) runnable against any endpoint via env, plus a short comparison in `05-devops/IMPROVEMENTS.md`.
+- *Security follow-up*: replace MinIO root credentials in the app with a least-privilege service account scoped to the bucket.
+
 **Baseline measurements** (will be recorded in `05-devops/IMPROVEMENTS.md` before changes):
 backend CI time, image sizes, build time, task failure behavior. I recorded one real baseline so
 far: frontend image (scratch-patched) = 325 MB. The unpatched images **cannot be built at all**.
@@ -277,4 +298,18 @@ far: frontend image (scratch-patched) = 325 MB. The unpatched images **cannot be
 
 ## Runtime evidence
 
-*(pending: full-stack bring-up in a scratch copy with lock/Dockerfile patched; appended below.)*
+Commands run during the audit and what they showed (all on this laptop, scratch copies, nothing
+committed from them):
+
+| Check | Result |
+|---|---|
+| `poetry install` (committed state) | fails: lock out of sync with `pyproject.toml` |
+| `docker build apps/backend` (committed state) | fails after 42 s at `poetry export` |
+| `docker build apps/frontend` (committed state) | fails after 3.2 s at `npm ci` |
+| Backend image after relock only | builds; **11.0 GB**, torch `2.15.0+cu132`, `import pyannote.audio` fails |
+| Celery tasks registered by `celery -A app.tasks worker` | `[]` |
+| Alembic up/down/up on pgvector/pg16 | clean; `alembic check` reports `transcript_segments.deleted_at` drift |
+| Pull of the pinned MinIO image | `pull access denied` / `401 Unauthorized` |
+
+A full `docker compose up` of the whole stack has **not** been run yet; that is the Phase 2 goal.
+The first full bring-up has to wait for a replacement MinIO image (decision pending).

@@ -1,72 +1,51 @@
 # ===========================================================================
-# MeetingMind — Development Overrides
+# MeetingMind — development overrides (applied automatically by `docker compose up`)
 #
-# Automatically applied when running `docker compose up`.
-# Exposes database/Redis/MinIO ports on loopback for local development tools.
-# Mounts source code for hot-reload.
+# * publishes Postgres/Redis/MinIO/Ollama/API on loopback only, on configurable host ports so they
+#   cannot collide with services already running on your machine (see MEETINGMIND_DEV_PORT_* in .env)
+# * hot-reloads the API from the mounted source
 #
-# NOTE: This file is NOT used in production. Production uses only
-#       docker-compose.yml with `docker compose -f docker-compose.yml up`.
+# NOT for production: run `docker compose -f docker-compose.yml up -d` (or `make up-prod`) to skip it.
+# Credentials always come from .env — nothing is hardcoded here.
 # ===========================================================================
 
 services:
-  # -----------------------------------------------------------------------
-  # API — hot-reload with mounted source
-  # -----------------------------------------------------------------------
   api:
-    build:
-      context: ./apps/backend
-      dockerfile: Dockerfile
-      target: runtime
     command: >
       uvicorn app.main:app
       --host 0.0.0.0
       --port 8000
       --reload
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_API:-8000}:8000"
     volumes:
       - ./apps/backend/app:/app/app:ro
       - ./apps/backend/migrations:/app/migrations:ro
     environment:
-      - MEETINGMIND_ENV=development
-      - MEETINGMIND_DEBUG=true
+      MEETINGMIND_ENV: ${MEETINGMIND_ENV:-development}
+      MEETINGMIND_DEBUG: "true"
 
-  # -----------------------------------------------------------------------
-  # Worker — hot-reload
-  # -----------------------------------------------------------------------
   worker:
     volumes:
       - ./apps/backend/app:/app/app:ro
+      - modelcache:/home/appuser/.cache
     environment:
-      - MEETINGMIND_ENV=development
-      - MEETINGMIND_DEBUG=true
+      MEETINGMIND_ENV: ${MEETINGMIND_ENV:-development}
+      MEETINGMIND_DEBUG: "true"
 
-  # -----------------------------------------------------------------------
-  # PostgreSQL — expose to loopback for local tools (pgAdmin, DBeaver)
-  # -----------------------------------------------------------------------
   postgres:
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_POSTGRES:-5432}:5432"
 
-  # -----------------------------------------------------------------------
-  # Redis — expose to loopback for redis-cli
-  # -----------------------------------------------------------------------
   redis:
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_REDIS:-6379}:6379"
 
-  # -----------------------------------------------------------------------
-  # MinIO — expose API + console to loopback
-  # -----------------------------------------------------------------------
   minio:
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_MINIO:-9000}:9000"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_MINIO_CONSOLE:-9001}:9001"
 
-  # -----------------------------------------------------------------------
-  # Ollama — expose to loopback for local model management
-  # -----------------------------------------------------------------------
   ollama:
     ports:
-      - "127.0.0.1:11434:11434"
+      - "127.0.0.1:${MEETINGMIND_DEV_PORT_OLLAMA:-11434}:11434"

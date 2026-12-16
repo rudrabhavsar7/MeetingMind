@@ -45,3 +45,28 @@ Development may publish database/Redis/MinIO ports to loopback only, mount sourc
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
+
+## Pinned images
+
+Third-party images are pinned so a fresh clone builds the same stack tomorrow as today.
+
+| Service | Image | Pinned on (UTC) |
+|---|---|---|
+| MinIO server | `cgr.dev/chainguard/minio@sha256:28f164c066f5ed71e8735361910308da83c38782dd239e9a1218f515063a4f9c` (MinIO `RELEASE.2026-12-14T00-10-59Z`) | 2026-12-15 |
+| MinIO client (bucket init) | `cgr.dev/chainguard/minio-client@sha256:22eb4134f7aeea47620be87eb369e39734a19aa4bd7914d58391e70c7b483dd0` | 2026-12-15 |
+
+Both are set through `MINIO_IMAGE` / `MINIO_CLIENT_IMAGE` (see `.env.example`), so swapping the S3 backend needs no compose edit.
+
+**Why Chainguard:** the upstream `minio/minio` community project stopped publishing images and its GitHub repository is archived (last release `RELEASE.2025-10-15T17-29-55Z`); the previously pinned `minio/minio:RELEASE.2024-12-18T13-15-44Z` is no longer pullable. Chainguard keeps rebuilding the image.
+
+**Updating a pin:** `docker pull cgr.dev/chainguard/minio:latest`, read the new digest from `docker image inspect --format '{{index .RepoDigests 0}}'`, then change the default in `docker-compose.yml`/`.env.example` and the date above in one commit.
+
+**Follow-up (Phase 4):** evaluate RustFS and Garage as maintained MinIO replacements using a backend-agnostic S3 compatibility test (put/get, multipart, presigned URLs, healthcheck). The app also still uses MinIO root credentials; a least-privilege service account is planned.
+
+Other pins: `pgvector/pgvector:pg16`, `redis:7-alpine`, `nginx:1.27-alpine`, `ollama/ollama:0.5.4` (tag-pinned, not digest-pinned yet).
+
+## Healthchecks worth knowing
+
+- The MinIO image has no curl/wget, so its check speaks HTTP through bash `/dev/tcp` and must send a `Host` header (otherwise MinIO answers 400).
+- Inside the frontend/nginx containers use `127.0.0.1`, not `localhost`: busybox `wget` resolves `localhost` to `::1`, where the server does not listen.
+- `minio-client` has no shell, so bucket creation is a single `mc mb --ignore-existing` one-shot container.

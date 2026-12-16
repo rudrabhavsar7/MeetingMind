@@ -169,4 +169,10 @@ def build_stt_and_diarization(settings: Settings) -> tuple[STTService, Diarizati
     if not settings.diarization_enabled:
         return stt, DisabledDiarizationService()
     token = settings.diarization_huggingface_token.get_secret_value() if settings.diarization_huggingface_token else None
+    if token is None:
+        # The pyannote model is gated on Hugging Face; without a token loading it would fail the whole job.
+        logger.warning(
+            "Diarization is enabled but MEETINGMIND_DIARIZATION_HUGGINGFACE_TOKEN is not set; running without speaker separation"
+        )
+        return stt, DisabledDiarizationService()
     return stt, PyannoteDiarizationService(model_name=settings.diarization_model, hf_token=token)
