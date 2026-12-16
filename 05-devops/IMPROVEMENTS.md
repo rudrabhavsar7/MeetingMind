@@ -106,6 +106,21 @@ docker image inspect mm-frontend-after --format '{{.Size}}'
 | Alembic `upgrade head → downgrade base → upgrade head` | clean | clean (3 migrations) | `alembic upgrade head && alembic downgrade base && alembic upgrade head` |
 | Backend tests | 107 passed | 118 passed | `poetry run pytest -q` |
 
+## `make up` reliability (2026-12-16)
+
+Measured on Docker Compose 5.8.1 in a scratch stack (`COMPOSE_PROJECT_NAME=mmfix`) while a second
+MeetingMind stack held the default ports.
+
+| Check | Command | Before | After |
+|---|---|---|---|
+| Fresh start on free ports | `make up; echo $?` | exit 2, `container mmfix-seed-1 exited (0)` | exit 0, and exit 0 again on rerun |
+| Seed failure still fails | `MEETINGMIND_SEED_ADMIN_PASSWORD=short ./scripts/compose-up.sh` | not measured | exit 1 |
+| 7 busy ports | `make up` | names only port 9000, stack left half started | lists all 7 before creating anything |
+| Dev nginx bind | `docker compose ps nginx` | `0.0.0.0:18080`, `[::]:18080` | `127.0.0.1:18080` |
+| `api` recreated with a new address | `curl -w '%{http_code}' http://localhost:18080/api/v1/health/ready` | 502 until nginx restarts | 200 |
+
+The base `docker-compose.yml` alone still publishes nginx on all interfaces.
+
 ## Log of what is still unmeasured
 
 Reliability (task failure rate, retry behaviour), p95 latency, search latency/recall, backup/restore
