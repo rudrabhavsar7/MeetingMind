@@ -126,6 +126,7 @@ async def get_meeting_detail(
             ended_at=meeting.ended_at,
             duration_seconds=meeting.duration_seconds,
             raw_audio_retained=meeting.raw_audio_retained,
+            last_error_code=meeting.last_error_code,
             created_by_user_id=meeting.created_by_user_id,
             participant_count=participant_count,
         )
