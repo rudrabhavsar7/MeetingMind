@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     seed_admin_name: str = "MeetingMind Admin"
     seed_workspace_name: str = "MeetingMind"
     seed_workspace_slug: str = "meetingmind"
-    seed_sample_meeting: bool = True
+    seed_sample_meeting: bool = False
 
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False

@@ -46,6 +46,10 @@ Development may publish database/Redis/MinIO ports to loopback only, mount sourc
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
 
+## Sample data
+
+The seed job can add one sample meeting. `MEETINGMIND_SEED_SAMPLE_MEETING` controls it: unset, it is **on** with the development override (`make up`) and **off** with the base file alone (`make up-prod`, `docker compose -f docker-compose.yml`). A `.env` created before this change sets it to `true` explicitly; remove that line or set `false` before running in production. Turning it off does not delete a sample meeting that already exists: delete it in the console.
+
 ## Pinned images
 
 Third-party images are pinned so a fresh clone builds the same stack tomorrow as today.
