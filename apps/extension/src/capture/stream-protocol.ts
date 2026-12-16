@@ -77,7 +77,8 @@ export function buildStreamHello(clientInstanceId: string, lastAcknowledgedSeque
     type: 'stream_hello',
     protocol_version: '1.0',
     client_instance_id: clientInstanceId,
-    resume_from_sequence: lastAcknowledgedSequence,
+    // The protocol wants the next sequence expected, i.e. the one after the last acknowledged.
+    resume_from_sequence: lastAcknowledgedSequence + 1,
     audio: { encoding: 'pcm_s16le', sample_rate_hz: 16000, channels: 1, recommended_chunk_ms: 500 },
   };
 }
