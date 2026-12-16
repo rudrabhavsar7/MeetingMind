@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, object]:
     import asyncio
 
-    from sqlalchemy import select
+    from sqlalchemy import delete, select
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
@@ -66,6 +66,10 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
 
             texts = [c["text"] for c in chunked]
             embeddings = await emb_service.embed_texts(texts)
+
+            # Replace in one transaction; the row lock makes a concurrent duplicate wait its turn.
+            await session.refresh(meeting, with_for_update=True)
+            await session.execute(delete(TranscriptChunk).where(TranscriptChunk.meeting_id == mid))
 
             for chunk_data, embedding in zip(chunked, embeddings, strict=False):
                 tc = TranscriptChunk(
