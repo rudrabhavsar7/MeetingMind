@@ -292,7 +292,9 @@ async def run(args: argparse.Namespace) -> None:
         top = result["citations"][0]
         log(f"top citation score={top['score']} text={top['text'][:120]!r}")
         log(f"answer: {result['answer'][:300]!r}")
-        check(top["meeting_id"] == meeting, "top citation (whole workspace) is this meeting")
+        # Earlier runs of the same clip tie on score, so accept this meeting anywhere at the top score.
+        best = {c["meeting_id"] for c in result["citations"] if c["score"] >= top["score"]}
+        check(meeting in best, "this meeting is a top-scoring citation across the whole workspace")
 
 
 def main() -> None:
