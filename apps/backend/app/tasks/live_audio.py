@@ -47,6 +47,8 @@ def finalize_live_audio(self, meeting_id: str, workspace_id: str) -> str:
             os.unlink(path)
 
     try:
-        return asyncio.run(_run())
+        # Not asyncio.run(): it leaves the thread with no event loop, and the next task in this
+        # worker process (transcription) calls get_event_loop() and crashes.
+        return asyncio.get_event_loop().run_until_complete(_run())
     except Exception as exc:
         raise self.retry(exc=exc, countdown=30) from exc
