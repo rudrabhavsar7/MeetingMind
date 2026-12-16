@@ -74,9 +74,14 @@ export function usePipelineEvents({
 
       try {
         const token = getAccessToken();
-        const wsUrl = `${API_BASE_URL.replace("http", "ws")}${API_V1_PREFIX}/workspaces/${workspaceId}/meetings/${meetingId}/pipeline-events${token ? `?token=${token}` : ""}`;
+        const wsUrl = `${API_BASE_URL.replace("http", "ws")}${API_V1_PREFIX}/workspaces/${workspaceId}/meetings/${meetingId}/pipeline-events`;
 
-        const ws = new WebSocket(wsUrl);
+        // The access token goes in the WebSocket subprotocol, not the URL, so it never lands in access logs.
+        if (!token) {
+          setError("Not signed in");
+          return;
+        }
+        const ws = new WebSocket(wsUrl, ["meetingmind.auth.v1", token]);
         wsRef.current = ws;
 
         ws.onopen = () => {
