@@ -31,7 +31,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             if not meeting:
                 return {"status": "error", "detail": "meeting_not_found"}
 
-            meeting.status = MeetingStatus.SUMMARIZING
+            meeting.status = MeetingStatus.ANALYZING
             await session.commit()
 
             llm: MockLLMService | OllamaLLMService | OpenAILLMService
@@ -70,7 +70,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                     workspace_id=wid,
                     meeting_id=mid,
                     version=latest_version,
-                    kind=SummaryKind.AUTO,
+                    kind=SummaryKind.FINAL,
                     executive_summary=summary.executive_summary,
                     key_points=summary.key_points if hasattr(summary, "key_points") else [],
                     status=SummaryStatus.CURRENT,
@@ -98,7 +98,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                     "decisions_count": len(decisions),
                 }
             except Exception as exc:
-                meeting.status = MeetingStatus.PROCESSING_FAILED
+                meeting.status = MeetingStatus.FAILED
                 meeting.last_error_code = "SUMMARIZATION_FAILED"
                 meeting.last_error_message = str(exc)[:500]
                 await session.commit()

@@ -96,32 +96,32 @@ v1 exposes one default workspace per deployment while retaining workspace-scoped
 * `POST /workspaces/{wid}/meetings/import-complete` -> Confirm imported recording upload and trigger batch processing.
 * `DELETE /workspaces/{wid}/meetings/{id}` -> Soft delete.
 
-### 4.5 Meeting Data (`/meetings/{meeting_id}/*`)
-For accessing the nested resources of a specific meeting. (Can omit workspace ID in path if the backend checks the meeting's workspace ownership against the user's JWT).
+### 4.5 Meeting Data (`/workspaces/{workspace_id}/meetings/{meeting_id}/*`)
+Nested resources of a specific meeting. They are workspace-scoped like every other meeting route: the backend checks the caller's membership and that the meeting belongs to the workspace. There are no flat `/meetings/{id}` routes.
 
-* `GET /meetings/{id}/transcript` -> Returns the list of `TranscriptSegments`.
-* `PATCH /meetings/{id}/transcript/speakers/{speaker_label}` -> Rename or map diarized speaker labels.
-* `GET /meetings/{id}/transcript/search` -> Search inside a single meeting transcript.
-* `GET /meetings/{id}/summaries` -> List immutable summary versions with citations.
-* `POST /meetings/{id}/summaries/regenerate` -> Queue idempotent summary regeneration without replacing the current version early.
-* `PATCH /meetings/{id}/summaries/{summary_version_id}` -> Create a new user-edited summary version.
-* `POST /meetings/{id}/ai-feedback` -> Store local feedback for a summary, action, or decision.
-* `GET /meetings/{id}/action-items`
-* `PATCH /meetings/{id}/action-items/{item_id}` -> E.g., marking complete.
-* `GET /meetings/{id}/decisions`
-* `GET /meetings/{id}/media-url` -> Return a signed media URL when retained media exists and policy allows access.
-* `GET /meetings/{id}/exports/markdown` -> Generate a local UTF-8 Markdown export of current visible meeting data.
-* `GET /meetings/{id}/status` -> HTTP polling fallback for processing status.
+* `GET /workspaces/{wid}/meetings/{id}/transcript` -> Returns the list of `TranscriptSegments`.
+* `PATCH /workspaces/{wid}/meetings/{id}/transcript/speakers/{speaker_label}` -> Rename or map diarized speaker labels.
+* `GET /workspaces/{wid}/meetings/{id}/transcript/search` -> Search inside a single meeting transcript.
+* `GET /workspaces/{wid}/meetings/{id}/summaries` -> List immutable summary versions with citations.
+* `POST /workspaces/{wid}/meetings/{id}/summaries/regenerate` -> Queue idempotent summary regeneration without replacing the current version early.
+* `PATCH /workspaces/{wid}/meetings/{id}/summaries/{summary_version_id}` -> Create a new user-edited summary version.
+* `POST /workspaces/{wid}/meetings/{id}/ai-feedback` -> Store local feedback for a summary, action, or decision.
+* `GET /workspaces/{wid}/meetings/{id}/action-items`
+* `PATCH /workspaces/{wid}/meetings/{id}/action-items/{item_id}` -> E.g., marking complete.
+* `GET /workspaces/{wid}/meetings/{id}/decisions`
+* `GET /workspaces/{wid}/meetings/{id}/media-url` -> Return `{ meeting_id, media_url }`, a signed URL on the public origin (Nginx proxies the storage bucket). 404 when no recording is stored.
+* `GET /workspaces/{wid}/meetings/{id}/exports/markdown` -> Generate a local UTF-8 Markdown export of current visible meeting data.
+* `GET /workspaces/{wid}/meetings/{id}/status` -> HTTP polling fallback for processing status.
 
 ### 4.6 Workspace Actions and Keyword Search
 
 * `GET /workspaces/{wid}/action-items` -> Cursor-paginated workspace action tracker with status/assignee/meeting filters.
 * `GET /workspaces/{wid}/search?q=...` -> Non-LLM full-text search over meeting titles and final transcript segments.
 
-### 4.7 AI & RAG (`/workspaces/{workspace_id}/ai`)
-* `POST /workspaces/{wid}/ai/chat` 
-  * **Payload:** `{ "query": "What was the budget for Q3?", "meeting_ids": ["uuid-1", "uuid-2"] }`
-  * **Response:** Server-Sent Events (SSE) stream for real-time text generation, OR a JSON response if streaming is disabled.
+### 4.7 AI & RAG (`/workspaces/{workspace_id}/rag`)
+* `POST /workspaces/{wid}/rag/chat`
+  * **Payload:** `{ "question": "What was the budget for Q3?", "meeting_ids": ["uuid-1"], "limit": 5 }` (`meeting_ids` and `limit` are optional)
+  * **Response:** JSON `{ "answer": "...", "citations": [{ "meeting_id", "meeting_title", "meeting_date", "chunk_id", "text", "score", "start_time", "end_time" }] }`. Streaming (SSE) is not implemented.
 * `GET /meetings/{meeting_id}/citations/{segment_id}` -> Optional citation resolver for transcript jump targets when the frontend does not already have the cited segment cached.
 
 ## 5. Extension Capture Strategy

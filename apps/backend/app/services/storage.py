@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
 
 from app.core.config import Settings
@@ -18,6 +19,7 @@ class StorageService:
     def __init__(self, settings: Settings) -> None:
         self.bucket = settings.storage_bucket
         self.endpoint = settings.storage_endpoint
+        self.public_endpoint = settings.storage_public_endpoint
         self.region = settings.storage_region
         self.access_key = settings.storage_access_key
         self.secret_key = settings.storage_secret_key.get_secret_value() if settings.storage_secret_key else None
@@ -60,8 +62,14 @@ class StorageService:
     async def generate_presigned_get_url(self, object_key: str, expires_in_seconds: int = 3600) -> str:
         """
         Generate a short-lived presigned GET URL for downloading objects from S3/MinIO.
+
+        The URL is opened by a browser, and the signature covers the host, so it is signed for
+        the public origin rather than the internal endpoint.
         """
         client_kwargs = self._get_client_kwargs()
+        if self.public_endpoint:
+            client_kwargs["endpoint_url"] = self.public_endpoint
+        client_kwargs["config"] = AioConfig(signature_version="s3v4", s3={"addressing_style": "path"})
         try:
             async with self._session.create_client(**client_kwargs) as client:
                 url = await client.generate_presigned_url(
