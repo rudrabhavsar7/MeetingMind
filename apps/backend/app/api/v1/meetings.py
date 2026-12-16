@@ -347,18 +347,24 @@ async def import_complete(
     if not meeting or meeting.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="Meeting not found")
 
+    # The key comes from the client; only this meeting's own upload may be processed.
+    if not payload.object_key.startswith(f"workspaces/{workspace_id}/meetings/{meeting.id}/imports/"):
+        raise HTTPException(status_code=400, detail="Object does not belong to this import")
+
+    # A repeat call must not queue the pipeline twice.
+    if meeting.status != MeetingStatus.RECORDING:
+        return ImportCompleteEnvelope(data=ImportCompleteResponse(meeting_id=meeting.id, status=meeting.status.value))
+
     exists = await storage_service.object_exists(payload.object_key)
     if not exists:
         raise HTTPException(status_code=400, detail="Uploaded file not found in storage")
 
     await meeting_service.update_status(payload.meeting_id, MeetingStatus.TRANSCRIBING)
 
-    from app.tasks.transcription import process_audio
+    from app.tasks.pipeline import build_processing_chain
 
-    # NOTE: the worker still expects a local file path; fetching `object_key` from storage
-    # is part of the audio-handoff work (separate branch).
-    task_result = process_audio.delay(str(payload.meeting_id), str(workspace_id), payload.object_key)
-    queued_task_id = task_result.id
+    result = build_processing_chain(str(meeting.id), str(workspace_id), payload.object_key).apply_async()
+    queued_task_id = str(result.id)
 
     return ImportCompleteEnvelope(
         data=ImportCompleteResponse(

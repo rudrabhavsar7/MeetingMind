@@ -38,11 +38,19 @@ class StorageService:
             kwargs["aws_secret_access_key"] = self.secret_key
         return kwargs
 
+    def _browser_client_kwargs(self) -> dict[str, Any]:
+        """For signed URLs a browser opens: the signature covers the host, so sign for the public origin."""
+        kwargs = self._get_client_kwargs()
+        if self.public_endpoint:
+            kwargs["endpoint_url"] = self.public_endpoint
+        kwargs["config"] = AioConfig(signature_version="s3v4", s3={"addressing_style": "path"})
+        return kwargs
+
     async def generate_presigned_put_url(self, object_key: str, mime_type: str, expires_in_seconds: int = 900) -> str:
         """
         Generate a short-lived presigned PUT URL for uploading objects directly to S3/MinIO.
         """
-        client_kwargs = self._get_client_kwargs()
+        client_kwargs = self._browser_client_kwargs()
         try:
             async with self._session.create_client(**client_kwargs) as client:
                 url = await client.generate_presigned_url(
@@ -63,13 +71,8 @@ class StorageService:
         """
         Generate a short-lived presigned GET URL for downloading objects from S3/MinIO.
 
-        The URL is opened by a browser, and the signature covers the host, so it is signed for
-        the public origin rather than the internal endpoint.
         """
-        client_kwargs = self._get_client_kwargs()
-        if self.public_endpoint:
-            client_kwargs["endpoint_url"] = self.public_endpoint
-        client_kwargs["config"] = AioConfig(signature_version="s3v4", s3={"addressing_style": "path"})
+        client_kwargs = self._browser_client_kwargs()
         try:
             async with self._session.create_client(**client_kwargs) as client:
                 url = await client.generate_presigned_url(
