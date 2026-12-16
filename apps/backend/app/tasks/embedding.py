@@ -3,12 +3,19 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.tasks.base import PipelineTask
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(bind=True, name="app.tasks.embedding.build_embeddings", max_retries=3)
+@celery_app.task(
+    bind=True,
+    base=PipelineTask,
+    name="app.tasks.embedding.build_embeddings",
+    stage="embedding",
+    error_code="EMBEDDING_FAILED",
+)
 def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, object]:
     import asyncio
 
@@ -96,13 +103,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             }
 
     emit(meeting_id, "embedding_started")
-    try:
-        result = asyncio.get_event_loop().run_until_complete(_run())
-    except Exception:
-        # No retry policy here yet (Celery reliability work); report the failure immediately.
-        emit(meeting_id, "embedding_failed", code="EMBEDDING_FAILED")
-        emit(meeting_id, "meeting_failed", code="EMBEDDING_FAILED")
-        raise
+    result = asyncio.get_event_loop().run_until_complete(_run())
     emit(meeting_id, "embedding_completed", chunks=result.get("chunks_created", 0))
     emit(meeting_id, "meeting_completed")
     return result

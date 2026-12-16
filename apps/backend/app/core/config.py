@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])
     database_url: str = "postgresql+asyncpg://meetingmind:meetingmind@localhost:5432/meetingmind"
     redis_url: str = "redis://localhost:6379/0"
+    # Pipeline task retries: exponential backoff with jitter, then the meeting is marked failed.
+    task_max_retries: int = 5
+    task_retry_backoff_seconds: int = 30
     storage_endpoint: str | None = None
     # Origin browsers use to reach object storage, for signed download URLs. Nginx proxies the
     # bucket there; `storage_endpoint` is only resolvable inside the Compose network.

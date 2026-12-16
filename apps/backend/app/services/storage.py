@@ -5,6 +5,7 @@ from typing import Any
 
 from aiobotocore.config import AioConfig
 from aiobotocore.session import get_session
+from botocore.exceptions import ClientError
 
 from app.core.config import Settings
 
@@ -13,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 class StorageError(Exception):
     pass
+
+
+class ObjectNotFoundError(StorageError):
+    """The object is not there, so asking again will not help."""
 
 
 class StorageService:
@@ -167,6 +172,8 @@ class StorageService:
                             handle.write(chunk)
         except Exception as exc:
             logger.error("Failed to download %s: %s", object_key, exc)
+            if isinstance(exc, ClientError) and exc.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                raise ObjectNotFoundError("Object not found") from exc
             raise StorageError("Could not download object") from exc
 
     async def upload_from_path(self, source: str, object_key: str, content_type: str = "application/octet-stream") -> None:
