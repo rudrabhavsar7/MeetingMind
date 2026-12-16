@@ -1,7 +1,7 @@
 # ===========================================================================
 # MeetingMind — development overrides (applied automatically by `docker compose up`)
 #
-# * publishes Postgres/Redis/MinIO/Ollama/API on loopback only, on configurable host ports so they
+# * publishes Nginx, Postgres, Redis, MinIO, Ollama and the API on loopback only, on configurable host ports so they
 #   cannot collide with services already running on your machine (see MEETINGMIND_DEV_PORT_* in .env)
 # * hot-reloads the API from the mounted source
 #
@@ -10,6 +10,12 @@
 # ===========================================================================
 
 services:
+  # Loopback only: a development stack must not be reachable from the network.
+  # `!override` replaces the base mapping; without it Compose would publish both.
+  nginx:
+    ports: !override
+      - "127.0.0.1:${MEETINGMIND_HTTP_PORT:-80}:80"
+
   api:
     command: >
       uvicorn app.main:app
