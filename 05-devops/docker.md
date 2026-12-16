@@ -46,6 +46,10 @@ The development override publishes every port, Nginx included, on loopback only;
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
 
+## Raw audio retention
+
+A workspace with `raw_audio_retention_days` unset keeps no raw audio: after a live meeting is transcribed, the `purge_live_audio` task deletes its parts and assembled WAV (about two hours of retries). Failed transcriptions keep their audio. With a value set, audio is kept; expiring it after that many days is not implemented. Imported recordings are not purged.
+
 ## Pinned images
 
 Third-party images are pinned so a fresh clone builds the same stack tomorrow as today.

@@ -127,6 +127,18 @@ class StorageService:
             logger.error("Failed to read object %s: %s", object_key, exc)
             raise StorageError("Could not read object") from exc
 
+    async def delete_objects(self, keys: list[str]) -> None:
+        """Delete objects. S3 treats a key that is already gone as success, so retries are safe."""
+        client_kwargs = self._get_client_kwargs()
+        try:
+            async with self._session.create_client(**client_kwargs) as client:
+                # One request per key: the batch API needs checksums not every S3 server accepts.
+                for key in keys:
+                    await client.delete_object(Bucket=self.bucket, Key=key)
+        except Exception as exc:
+            logger.error("Failed to delete objects: %s", exc)
+            raise StorageError("Could not delete objects") from exc
+
     async def list_object_keys(self, prefix: str) -> list[str]:
         """Return every key under ``prefix`` in lexical order (handles pagination)."""
         client_kwargs = self._get_client_kwargs()

@@ -264,9 +264,30 @@ async def run(args: argparse.Namespace) -> None:
         check("meeting_completed" in types and status == "completed", f"pipeline completed (status={status}, events={types})")
         log(f"/end to meeting_completed: {time.monotonic() - ended:.1f} s")
 
+        response = await http.get(f"{meetings}/{meeting}", headers=user_auth)
+        retained = response.json()["data"]["raw_audio_retained"]
+        log(f"raw audio retained: {retained}")
         if os.environ.get("MM_S3_ENDPOINT"):
-            keys = await list_parts(f"workspaces/{workspace}/meetings/{meeting}/live/audio.wav")
-            check(keys, "assembled audio.wav in object storage")
+            prefix = f"workspaces/{workspace}/meetings/{meeting}/live/"
+            keys = await list_parts(prefix)
+            if retained:
+                check(f"{prefix}audio.wav" in keys, "assembled audio.wav is kept in object storage")
+            else:
+                # The purge task runs after transcription, so give it a moment.
+                for _ in range(60):
+                    if not keys:
+                        break
+                    await asyncio.sleep(1)
+                    keys = await list_parts(prefix)
+                check(not keys, f"no live audio left in object storage ({len(keys)} objects)")
+
+        response = await http.get(f"{meetings}/{meeting}/media-url", headers=user_auth)
+        if retained:
+            check(response.status_code == 200, f"media-url -> {response.status_code}")
+            audio = await http.get(response.json()["media_url"], headers={"Range": "bytes=0-3"})
+            check(audio.status_code == 206 and audio.content == b"RIFF", f"recording downloads through nginx ({audio.status_code})")
+        else:
+            check(response.status_code == 404, f"no recording is offered (media-url -> {response.status_code})")
 
         response = await http.get(f"{meetings}/{meeting}/transcript", headers=user_auth)
         check(response.status_code == 200, f"transcript -> {response.status_code}")

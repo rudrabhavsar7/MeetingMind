@@ -12,6 +12,7 @@ EXPECTED_TASKS = {
     "app.tasks.transcription.process_audio",
     "app.tasks.summarization.generate_summary",
     "app.tasks.embedding.build_embeddings",
+    "app.tasks.retention.purge_live_audio",
 }
 
 
@@ -32,6 +33,7 @@ def test_every_task_module_is_listed() -> None:
         "app.tasks.embedding",
         "app.tasks.live_audio",
         "app.tasks.ping",
+        "app.tasks.retention",
     } == set(TASK_MODULES)
 
 
