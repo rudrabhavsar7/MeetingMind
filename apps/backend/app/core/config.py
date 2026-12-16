@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # The periodic sweeper (app/tasks/sweeper.py). A recording with no new audio for the idle
     # timeout is ended and processed; this includes a capture left paused that long.
     sweep_interval_seconds: int = 60
-    recording_idle_timeout_seconds: int = 1800
+    live_idle_timeout_minutes: int = 30
     recording_no_audio_timeout_seconds: int = 21600
     # Unfinished processing untouched for this long is queued again (default: after redelivery).
     processing_stale_seconds: int | None = None

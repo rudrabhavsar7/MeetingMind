@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import update
 
+from app.core.config import get_settings
 from app.models import Meeting
 from app.models.enums import MeetingStatus
 from app.services.processing import request_processing
@@ -118,3 +119,13 @@ def test_requesting_processing_resets_the_queue_stamp() -> None:
     meeting = Meeting(processing_queued_at=LONG_AGO, processing_requeues=2)
     request_processing(meeting, "imports/a.wav")
     assert meeting.processing_queued_at is None and meeting.processing_requeues == 0
+
+
+def test_the_idle_cutoff_is_configurable(db: Database, broker: Broker, audio: dict[str, datetime], monkeypatch: pytest.MonkeyPatch) -> None:
+    meeting = db.add_meeting(status=MeetingStatus.RECORDING)
+    audio[str(meeting.id)] = datetime.now(UTC) - timedelta(minutes=10)
+
+    assert sweep_pipeline()["closed"] == 0
+
+    monkeypatch.setattr(get_settings(), "live_idle_timeout_minutes", 5)
+    assert sweep_pipeline()["closed"] == 1

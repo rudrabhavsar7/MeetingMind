@@ -77,7 +77,7 @@ async def _close_dead_captures(now: datetime, result: dict[str, int]) -> None:
         if meeting.status != MeetingStatus.RECORDING:
             return
         last_audio = await storage.latest_modified(parts_prefix(meeting.workspace_id, meeting.id))
-        if last_audio is not None and last_audio < now - timedelta(seconds=settings.recording_idle_timeout_seconds):
+        if last_audio is not None and last_audio < now - timedelta(minutes=settings.live_idle_timeout_minutes):
             meeting.ended_at = last_audio
             meeting.status = MeetingStatus.TRANSCRIBING
             request_processing(meeting)
