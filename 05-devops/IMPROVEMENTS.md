@@ -154,7 +154,7 @@ login with the seeded owner → HTTP 200; seeded chunks: 3 rows, 768 dimensions 
 
 ## Live capture end to end (2026-12-16)
 
-Branch `integration/e2e` (local): `enhance/v1` + `feature/live-audio-handoff` + `fix/e2e-blockers`.
+Measured on a local merge of `enhance/v1`, `feature/live-audio-handoff` (PR #24) and `fix/e2e-blockers`.
 Clip: first 60 s of the LibriVox "Gettysburg Address" (URL above). CPU only, `base` Whisper,
 `llama3.2:1b`, `nomic-embed-text`, diarization off. Client: `apps/backend/scripts/e2e_live_capture.py`.
 

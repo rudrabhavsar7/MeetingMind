@@ -9,12 +9,12 @@ Dependencies: 04-backend/realtime-protocol.md, 05-devops/docker.md, apps/backend
 
 The server side of this flow passes with a simulated client. The **real extension, real Chrome
 capture, real microphone and the web console have not been tested**; that is what this list is for.
-Use branch `integration/e2e`. Tell everyone on the call that it is being recorded.
+Run it from `enhance/v1` once `fix/e2e-blockers` and this PR are both merged (or from a local merge of the two). Tell everyone on the call that it is being recorded.
 
 ## 0. Start the stack
 
 ```bash
-git switch integration/e2e
+git switch enhance/v1 && git pull
 make env                      # creates .env with secrets; prints the admin password
 # Only if Postgres or Redis already run on this machine (they do on the dev laptop):
 sed -i 's/^MEETINGMIND_DEV_PORT_POSTGRES=.*/MEETINGMIND_DEV_PORT_POSTGRES=15432/; s/^MEETINGMIND_DEV_PORT_REDIS=.*/MEETINGMIND_DEV_PORT_REDIS=16379/' .env
