@@ -137,3 +137,19 @@ class MeetingDetailResponse(BaseModel):
 
 class MeetingDetailEnvelope(BaseModel):
     data: MeetingDetailResponse
+
+
+class EndMeetingRequest(BaseModel):
+    ended_at: datetime | None = None
+    reason: str | None = None
+
+
+class EndMeetingResponse(BaseModel):
+    meeting_id: uuid.UUID
+    status: str
+    ended_at: datetime | None
+    queued_task_id: str | None = None
+
+
+class EndMeetingEnvelope(BaseModel):
+    data: EndMeetingResponse
