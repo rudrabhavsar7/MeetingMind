@@ -55,11 +55,16 @@ restarts stalled processing and ends abandoned captures.
 | `TASK_RETRY_BACKOFF_SECONDS` | 30 | first backoff step; doubles, capped at 600 |
 | `TASK_TIME_LIMIT_SECONDS` | 7200 | hard limit for one task run |
 | `TASK_VISIBILITY_TIMEOUT_SECONDS` | 10800 | Redis redelivers an unfinished task after this; kept above the time limit |
-| `RECORDING_IDLE_TIMEOUT_SECONDS` | 1800 | a recording with no new audio this long is ended and processed |
+| `LIVE_IDLE_TIMEOUT_MINUTES` | 30 | a recording with no new audio this long is ended and processed |
+| `SWEEPER_DRY_RUN` | false | the sweeper logs what it would do and changes nothing |
 
-A capture left paused longer than the idle timeout is ended too. The first sweep after upgrading also
-picks up meetings that were already stuck; finishing one deletes its raw audio unless it is retained.
-Measurements: [celery-reliability.md](celery-reliability.md).
+A capture left paused longer than the idle timeout is ended too, because the server is not told
+about pauses.
+
+**Upgrading:** start once with `MEETINGMIND_SWEEPER_DRY_RUN=true`. The first sweep picks up meetings
+that are already stuck, and finishing one deletes its raw audio unless it is retained. Steps:
+[RUNBOOK.md](RUNBOOK.md), which also covers the visibility-timeout tradeoff. Measurements:
+[celery-reliability.md](celery-reliability.md).
 
 ## 6. Required Verification Before Calling the Bundle Shippable
 

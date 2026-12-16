@@ -199,13 +199,17 @@ Backend tests: 178 passed on the plain merge, 199 after the fixes (`pytest -q`);
 
 ## Celery reliability (2026-12-16)
 
-Before and after, with the reproduction commands: [celery-reliability.md](celery-reliability.md).
+One run each on a CPU-only Docker Compose stack. Setup and reproduction commands:
+[celery-reliability.md](celery-reliability.md). Operating notes: [RUNBOOK.md](RUNBOOK.md).
 
 | Failure | Before | After |
 |---|---|---|
 | Task delivered twice | transcript doubled, meeting stuck | rows replaced or task skipped |
+| Summary regenerated | second summary added, meeting `failed` in between | new current version; earlier ones and user edits kept |
 | Permanent failure reaches clients | 182 s | immediately |
 | Ollama down during embeddings | `completed` but unsearchable | retried; `completed` once searchable |
 | Worker process killed | task lost | redelivered within 1 s |
 | Worker container killed | stuck | redelivered after the visibility timeout (415 s measured at 360 s) |
 | Redis down at `/end` | stuck for good | queued by the sweeper (166 s after Redis returned) |
+| Capture abandoned | `recording` for good | ended after the idle timeout (188 s measured at 120 s) |
+| Silent recording | not measured | `failed`, `EMPTY_TRANSCRIPT`, 2 s after `/end`; no invented summary |
