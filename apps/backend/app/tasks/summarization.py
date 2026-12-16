@@ -137,7 +137,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 session.add(dec)
 
             meeting.current_summary_version_id = sv.id
-            meeting.status = MeetingStatus.COMPLETED
+            # The embedding step marks the meeting completed, once it can be searched.
             await session.commit()
             emit(meeting_id, "summarization_completed", action_items=len(action_items), decisions=len(decisions))
 

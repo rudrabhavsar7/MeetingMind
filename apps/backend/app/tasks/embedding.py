@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from app.tasks.base import PipelineTask
+from app.tasks.base import PermanentTaskError, PipelineTask
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
+    from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, TranscriptChunk, TranscriptSegment
     from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService, chunk_transcript
     from app.tasks.events import emit
@@ -42,7 +43,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             segments = list(result.scalars().all())
 
             if not segments:
-                return {"status": "completed", "meeting_id": meeting_id, "chunks_created": 0}
+                raise PermanentTaskError("No speech was transcribed, so there is nothing to search", code="EMPTY_TRANSCRIPT")
 
             seg_dicts = [
                 {
@@ -95,6 +96,9 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 )
                 session.add(tc)
 
+            meeting.status = MeetingStatus.COMPLETED
+            meeting.last_error_code = None
+            meeting.last_error_message = None
             await session.commit()
             return {
                 "status": "completed",
