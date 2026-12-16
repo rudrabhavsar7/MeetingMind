@@ -11,8 +11,8 @@ from pydantic import SecretStr
 
 from app.api.v1 import meetings
 from app.core.config import get_settings
-from app.models.enums import MeetingStatus
-from app.schemas.meeting import ImportCompleteRequest
+from app.models.enums import MeetingSourceApp, MeetingSourceType, MeetingStatus
+from app.schemas.meeting import ImportCompleteRequest, PresignedUrlRequest
 from app.services.storage import StorageService
 from app.tasks import pipeline
 
@@ -36,6 +36,28 @@ async def test_upload_url_is_signed_for_the_public_origin() -> None:
 
     assert (url.netloc, url.path) == ("localhost", f"/meetingmind/{KEY}")
     assert "X-Amz-Signature=" in url.query
+
+
+async def test_imported_meeting_uses_values_the_database_accepts() -> None:
+    created: dict[str, Any] = {}
+
+    async def create_meeting(**values: Any) -> Any:
+        created.update(values)
+        return SimpleNamespace(id=MEETING)
+
+    async def sign(**_: Any) -> str:
+        return "http://localhost/signed"
+
+    await meetings.generate_presigned_url(
+        workspace_id=WORKSPACE,
+        payload=PresignedUrlRequest(filename="call.mp3", mime_type="audio/mpeg", file_size_bytes=10, title="Call"),
+        membership=SimpleNamespace(user_id=uuid.uuid4()),  # type: ignore[arg-type]
+        meeting_service=SimpleNamespace(create_meeting=create_meeting),  # type: ignore[arg-type]
+        storage_service=SimpleNamespace(generate_presigned_put_url=sign),  # type: ignore[arg-type]
+    )
+
+    assert created["source_type"] is MeetingSourceType.RECORDING_IMPORT
+    assert created["source_app"] in list(MeetingSourceApp)
 
 
 async def complete_import(meeting: Any, object_key: str) -> Any:
