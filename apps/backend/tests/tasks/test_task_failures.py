@@ -115,3 +115,12 @@ def test_a_meeting_with_nothing_to_search_fails_with_a_reason(db: Database, sent
     assert read(db, meeting).status == MeetingStatus.FAILED
     assert read(db, meeting).last_error_code == "EMPTY_TRANSCRIPT"
     assert "meeting_completed" not in sent
+
+
+def test_silence_is_not_summarised(db: Database, sent: list[str]) -> None:
+    meeting = db.add_meeting(status=MeetingStatus.ANALYZING)
+
+    run(generate_summary, meeting)
+
+    assert read(db, meeting).status == MeetingStatus.FAILED
+    assert read(db, meeting).last_error_code == "EMPTY_TRANSCRIPT"

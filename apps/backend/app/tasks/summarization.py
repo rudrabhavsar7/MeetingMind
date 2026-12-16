@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from app.tasks.base import PipelineTask
+from app.tasks.base import PermanentTaskError, PipelineTask
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,9 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             seg_stmt = select(TranscriptSegment).where(TranscriptSegment.meeting_id == mid).order_by(TranscriptSegment.start_time)
             result = await session.execute(seg_stmt)
             segments = list(result.scalars().all())
+            if not segments:
+                # Asked to summarise nothing, a model invents a meeting.
+                raise PermanentTaskError("No speech was transcribed", code="EMPTY_TRANSCRIPT")
             transcript_text = "\n".join(f"[{s.speaker_label}] {s.text}" for s in segments)
 
             summary = await llm.generate_summary(mid, transcript_text)
