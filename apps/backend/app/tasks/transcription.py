@@ -69,7 +69,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
                         session.add(p)
                         participants[spk] = p
 
-                meeting.status = MeetingStatus.TRANSCRIBED
+                meeting.status = MeetingStatus.ANALYZING
                 meeting.duration_seconds = int((meeting.ended_at - meeting.started_at).total_seconds()) if meeting.ended_at else None
                 await session.commit()
 
@@ -80,7 +80,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, file_path: str) -> d
                     "speakers_found": len(participants),
                 }
             except Exception as exc:
-                meeting.status = MeetingStatus.PROCESSING_FAILED
+                meeting.status = MeetingStatus.FAILED
                 meeting.last_error_code = "TRANSCRIPTION_FAILED"
                 meeting.last_error_message = str(exc)[:500]
                 await session.commit()

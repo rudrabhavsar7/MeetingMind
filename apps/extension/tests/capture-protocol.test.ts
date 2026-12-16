@@ -68,7 +68,7 @@ test('reconnect hello keeps client identity and resumes after contiguous ACK', (
     type: 'stream_hello',
     protocol_version: '1.0',
     client_instance_id: 'stable-client-id',
-    resume_from_sequence: 8,
+    resume_from_sequence: 9,
     audio: { encoding: 'pcm_s16le', sample_rate_hz: 16000, channels: 1, recommended_chunk_ms: 500 },
   });
 });
@@ -169,4 +169,8 @@ test('replayed final transcript event updates existing snippet without duplicati
 
   assert.deepEqual(useExtensionStore.getState().transcript, [snippet]);
   store.clearTranscript();
+});
+
+test('the first stream_hello, with nothing acknowledged, resumes from sequence zero', () => {
+  assert.equal(buildStreamHello('stable-client-id', -1).resume_from_sequence, 0);
 });

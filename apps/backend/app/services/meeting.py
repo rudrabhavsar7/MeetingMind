@@ -116,6 +116,7 @@ class MeetingService:
     async def create_meeting(
         self,
         workspace_id: uuid.UUID,
+        created_by_user_id: uuid.UUID,
         title: str,
         source_type: MeetingSourceType,
         source_app: str,
@@ -124,6 +125,7 @@ class MeetingService:
     ) -> Meeting:
         meeting = Meeting(
             workspace_id=workspace_id,
+            created_by_user_id=created_by_user_id,
             title=title,
             status=status,
             source_type=source_type,

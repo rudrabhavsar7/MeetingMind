@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import require_workspace_member
 from app.db.session import get_db_session
-from app.models.meeting import TranscriptChunk
+from app.models.meeting import Meeting, TranscriptChunk
 from app.models.workspace import WorkspaceMembership
 
 router = APIRouter()
@@ -24,9 +25,13 @@ class ChatRequest(BaseModel):
 
 class CitationResponse(BaseModel):
     meeting_id: str
+    meeting_title: str
+    meeting_date: datetime
     chunk_id: str
     text: str
     score: float
+    start_time: float
+    end_time: float
 
 
 class ChatResponse(BaseModel):
@@ -62,30 +67,36 @@ async def rag_chat(
 
     query_embedding = await emb_service.embed_query(payload.question)
 
-    stmt = select(TranscriptChunk).where(TranscriptChunk.workspace_id == workspace_id)
+    stmt = (
+        select(TranscriptChunk, Meeting.title, Meeting.started_at)
+        .join(Meeting, Meeting.id == TranscriptChunk.meeting_id)
+        .where(TranscriptChunk.workspace_id == workspace_id, Meeting.deleted_at.is_(None))
+    )
     if payload.meeting_ids:
         stmt = stmt.where(TranscriptChunk.meeting_id.in_(payload.meeting_ids))
     stmt = stmt.limit(200)
 
     result = await db.execute(stmt)
-    chunks = list(result.scalars().all())
-
-    scored: list[tuple[TranscriptChunk, float]] = []
-    for chunk in chunks:
+    scored: list[tuple[TranscriptChunk, str, datetime, float]] = []
+    for chunk, title, started_at in result.all():
         if chunk.embedding is not None:
             score = _cosine_similarity(query_embedding, chunk.embedding)
-            scored.append((chunk, score))
+            scored.append((chunk, title, started_at, score))
 
-    scored.sort(key=lambda x: x[1], reverse=True)
+    scored.sort(key=lambda x: x[3], reverse=True)
     top_chunks = scored[: payload.limit]
 
     context_parts = []
     citations = []
-    for chunk, score in top_chunks:
+    for chunk, title, started_at, score in top_chunks:
         context_parts.append(f"[chunk {chunk.id}] {chunk.text}")
         citations.append(
             CitationResponse(
                 meeting_id=str(chunk.meeting_id),
+                meeting_title=title,
+                meeting_date=started_at,
+                start_time=chunk.start_time,
+                end_time=chunk.end_time,
                 chunk_id=str(chunk.id),
                 text=chunk.text[:200],
                 score=round(score, 4),

@@ -161,10 +161,15 @@ async def get_media_url(
     result = await session.execute(stmt)
     media_object = result.scalar_one_or_none()
 
-    if not media_object:
-        raise HTTPException(status_code=404, detail="No media found for this meeting")
+    if media_object:
+        object_key = media_object.object_key
+    else:
+        # Live capture stores its assembled audio at a fixed key and records no MediaObject row.
+        object_key = f"workspaces/{workspace_id}/meetings/{meeting.id}/live/audio.wav"
+        if not await storage_service.object_exists(object_key):
+            raise HTTPException(status_code=404, detail="No media found for this meeting")
 
-    media_url = await storage_service.generate_presigned_get_url(media_object.object_key)
+    media_url = await storage_service.generate_presigned_get_url(object_key)
     return {"meeting_id": str(meeting.id), "media_url": media_url}
 
 
@@ -294,6 +299,7 @@ async def generate_presigned_url(
 
     meeting = await meeting_service.create_meeting(
         workspace_id=workspace_id,
+        created_by_user_id=membership.user_id,
         title=payload.title,
         source_type=MeetingSourceType.STANDALONE_WEB_CAPTURE,  # Use generic for imports or add IMPORT enum
         source_app="file_import",
@@ -367,6 +373,7 @@ async def create_live_meeting(
 
     meeting = await meeting_service.create_meeting(
         workspace_id=workspace_id,
+        created_by_user_id=membership.user_id,
         title=payload.source_title or "Live Meeting",
         source_type=source_type,
         source_app=payload.source_app,
