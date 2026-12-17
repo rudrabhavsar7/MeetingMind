@@ -27,7 +27,7 @@ def answer(monkeypatch: pytest.MonkeyPatch, content: str) -> list[dict[str, Any]
 async def test_asks_ollama_for_json(monkeypatch: pytest.MonkeyPatch) -> None:
     requests = answer(monkeypatch, '{"executive_summary": "Shipped.", "key_points": ["a", 2]}')
     summary = await OllamaLLMService().generate_summary(uuid.uuid4(), "text")
-    assert requests[0]["format"] == "json"
+    assert requests[0]["format"]["required"] == ["executive_summary", "key_points"]
     assert (summary.executive_summary, summary.key_points) == ("Shipped.", ["a"])
 
 

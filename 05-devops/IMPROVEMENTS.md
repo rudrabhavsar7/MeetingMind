@@ -213,3 +213,46 @@ One run each on a CPU-only Docker Compose stack. Setup and reproduction commands
 | Redis down at `/end` | stuck for good | queued by the sweeper (166 s after Redis returned) |
 | Capture abandoned | `recording` for good | ended after the idle timeout (188 s measured at 120 s) |
 | Silent recording | not measured | `failed`, `EMPTY_TRANSCRIPT`, 2 s after `/end`; no invented summary |
+
+## Local AI baseline on a scripted meeting (2026-12-17)
+
+The reference for comparing hosted providers. Audio: [meeting-script.md](../06-testing/meeting-script.md),
+spoken by Piper (208 s, one synthetic voice: cleaner than a real meeting, so speech-to-text figures are
+optimistic). CPU only, `base` Whisper, `llama3.2:1b`, `nomic-embed-text`, diarization off, fresh Compose
+project, one measured run each after a warm-up, client `apps/backend/scripts/e2e_live_capture.py`
+(`--seconds 60` / `230`, real time).
+
+| | 60 s clip | 208 s clip |
+|---|---|---|
+| `/end` to `meeting_completed` | 43.9 s | 88.0 s |
+| Transcription task | 5.0 s | 10.8 s |
+| Summary, action items, decisions task | 36.4 s | 72.1 s |
+| Embedding task | 1.4 s | 2.6 s |
+
+Quality on the 208 s clip, judged by hand against the script's answer key:
+
+| Measure | Result |
+|---|---|
+| Word error rate (case, punctuation, date spelling ignored) | 7 of 515 words, 1.4 % (`Elena` heard as `Alina`) |
+| Decisions | 2 of 4 found (launch date, database), plus 1 item that is not a decision |
+| Action items | 2 of 4 found (reminder bug, backups), plus 3 extra: a decision, a sub-step, a restore test credited to the wrong person |
+| Summary | launch date right; says the backups are for the hosted service, which the meeting rejected |
+
+The word error rate command: `python3 wer.py script.txt < transcript.txt` (word-level edit distance).
+
+## Small local model returned the wrong JSON shape (2026-12-17)
+
+Once summary errors reached the task (issue #29), `llama3.2:1b` in Ollama's `format: "json"` mode failed
+often enough that a meeting could not finish; before that change the same replies were stored as empty
+lists. Passing a JSON schema as `format` constrains the output.
+
+| 10 calls each, on the 208 s script | `format: "json"` | JSON schema |
+|---|---|---|
+| Unusable summaries | 1 | 0 |
+| Unusable action item replies | 2 | 0 |
+| Unusable decision replies | 6 | 0 |
+| 60 s clip, `/end` to completed | 95.2 s (2 retries), 1 run | 43.9 s (no retry), 1 run |
+| 208 s clip | not completed after about 10 minutes, 4 attempts | 88.0 s (first attempt) |
+
+The call counts come from a probe that runs the three `LLMService` methods inside the worker container; the
+`format: "json"` column patches the request body back to the old value.
