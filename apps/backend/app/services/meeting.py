@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import MeetingSourceType, MeetingStatus
 from app.models.meeting import Meeting
+from app.models.workspace import Workspace
 
 
 class MeetingRepository(Protocol):
@@ -35,6 +36,9 @@ class SqlAlchemyMeetingRepository:
         self._session = session
 
     async def create_meeting(self, meeting: Meeting) -> Meeting:
+        # The retention policy is fixed when the meeting is created: no retention period, no raw audio.
+        workspace = await self._session.get(Workspace, meeting.workspace_id)
+        meeting.raw_audio_retained = workspace is not None and workspace.raw_audio_retention_days is not None
         self._session.add(meeting)
         await self._session.commit()
         await self._session.refresh(meeting)
@@ -116,6 +120,7 @@ class MeetingService:
     async def create_meeting(
         self,
         workspace_id: uuid.UUID,
+        created_by_user_id: uuid.UUID,
         title: str,
         source_type: MeetingSourceType,
         source_app: str,
@@ -124,6 +129,7 @@ class MeetingService:
     ) -> Meeting:
         meeting = Meeting(
             workspace_id=workspace_id,
+            created_by_user_id=created_by_user_id,
             title=title,
             status=status,
             source_type=source_type,
@@ -134,6 +140,9 @@ class MeetingService:
 
     async def get_meeting(self, meeting_id: uuid.UUID) -> Meeting | None:
         return await self._repository.get_meeting_by_id(meeting_id)
+
+    async def update_meeting(self, meeting: Meeting) -> Meeting:
+        return await self._repository.update_meeting(meeting)
 
     async def update_status(self, meeting_id: uuid.UUID, status: MeetingStatus) -> Meeting | None:
         meeting = await self._repository.get_meeting_by_id(meeting_id)

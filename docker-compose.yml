@@ -27,6 +27,7 @@ x-backend-env: &backend-env
   MEETINGMIND_FRONTEND_URL: ${MEETINGMIND_PUBLIC_URL:-http://localhost}
   MEETINGMIND_PUBLIC_BASE_URL: ${MEETINGMIND_PUBLIC_URL:-http://localhost}
   MEETINGMIND_STORAGE_ENDPOINT: http://minio:9000
+  MEETINGMIND_STORAGE_PUBLIC_ENDPOINT: ${MEETINGMIND_PUBLIC_URL:-http://localhost}
   MEETINGMIND_STORAGE_BUCKET: ${MEETINGMIND_STORAGE_BUCKET:-meetingmind}
   MEETINGMIND_STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER (run make env)}
   MEETINGMIND_STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD (run make env)}
@@ -47,6 +48,13 @@ x-backend-env: &backend-env
   MEETINGMIND_SEED_ADMIN_NAME: ${MEETINGMIND_SEED_ADMIN_NAME:-MeetingMind Admin}
   MEETINGMIND_SEED_WORKSPACE_NAME: ${MEETINGMIND_SEED_WORKSPACE_NAME:-MeetingMind}
   MEETINGMIND_SEED_SAMPLE_MEETING: ${MEETINGMIND_SEED_SAMPLE_MEETING:-true}
+  # Retries and recovery (05-devops/docker.md "Retries and recovery")
+  MEETINGMIND_TASK_MAX_RETRIES: ${MEETINGMIND_TASK_MAX_RETRIES:-5}
+  MEETINGMIND_TASK_RETRY_BACKOFF_SECONDS: ${MEETINGMIND_TASK_RETRY_BACKOFF_SECONDS:-30}
+  MEETINGMIND_TASK_TIME_LIMIT_SECONDS: ${MEETINGMIND_TASK_TIME_LIMIT_SECONDS:-7200}
+  MEETINGMIND_TASK_VISIBILITY_TIMEOUT_SECONDS: ${MEETINGMIND_TASK_VISIBILITY_TIMEOUT_SECONDS:-10800}
+  MEETINGMIND_LIVE_IDLE_TIMEOUT_MINUTES: ${MEETINGMIND_LIVE_IDLE_TIMEOUT_MINUTES:-30}
+  MEETINGMIND_SWEEPER_DRY_RUN: ${MEETINGMIND_SWEEPER_DRY_RUN:-false}
 
 x-backend-build: &backend-build
   context: ./apps/backend
@@ -159,6 +167,23 @@ services:
       start_period: 30s
       retries: 3
     stop_grace_period: 60s
+    restart: unless-stopped
+    networks: [meetingmind]
+
+  # -----------------------------------------------------------------------
+  # Beat — schedules the reconciliation sweep. Run exactly one.
+  # -----------------------------------------------------------------------
+  beat:
+    build: *backend-build
+    command: celery -A app.tasks beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    environment: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true # the image's check expects the HTTP API
     restart: unless-stopped
     networks: [meetingmind]
 

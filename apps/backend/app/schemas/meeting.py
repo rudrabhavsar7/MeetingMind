@@ -131,9 +131,26 @@ class MeetingDetailResponse(BaseModel):
     ended_at: datetime | None = None
     duration_seconds: int | None = None
     raw_audio_retained: bool = False
+    last_error_code: str | None = None
     created_by_user_id: uuid.UUID | None = None
     participant_count: int = 0
 
 
 class MeetingDetailEnvelope(BaseModel):
     data: MeetingDetailResponse
+
+
+class EndMeetingRequest(BaseModel):
+    ended_at: datetime | None = None
+    reason: str | None = None
+
+
+class EndMeetingResponse(BaseModel):
+    meeting_id: uuid.UUID
+    status: str
+    ended_at: datetime | None
+    queued_task_id: str | None = None
+
+
+class EndMeetingEnvelope(BaseModel):
+    data: EndMeetingResponse

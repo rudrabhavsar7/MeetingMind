@@ -37,6 +37,7 @@ export const meetingKeys = {
     [...meetingKeys.all, "decisions", meetingId] as const,
   summaries: (meetingId: string) =>
     [...meetingKeys.all, "summaries", meetingId] as const,
+  media: (meetingId: string) => [...meetingKeys.all, "media", meetingId] as const,
 };
 
 // ─── Meetings List ──────────────────────────────────────────────────────────
@@ -95,13 +96,35 @@ export function useMeeting(
   });
 }
 
+// ─── Meeting sub-resources ──────────────────────────────────────────────────
+
+/** Meeting data lives under its workspace; the API has no flat `/meetings/{id}` routes. */
+export function meetingPath(workspaceId: string, meetingId: string): string {
+  return `/workspaces/${workspaceId}/meetings/${meetingId}`;
+}
+
+/** Fields the API names differently from the UI types. */
+export interface ApiAiOutput {
+  assignee_name?: string | null;
+  citations?: { segment_id: string }[];
+}
+
+export function fromApi<T>(item: T & ApiAiOutput): T {
+  return {
+    ...item,
+    assignee: item.assignee_name ?? null,
+    source_segment_id: item.citations?.[0]?.segment_id ?? null,
+  };
+}
+
 // ─── Transcript Segments ────────────────────────────────────────────────────
 
 async function fetchTranscriptSegments(
+  workspaceId: string,
   meetingId: string
 ): Promise<TranscriptSegment[]> {
   const { data } = await apiClient.get<PaginatedResponse<TranscriptSegment>>(
-    `/meetings/${meetingId}/transcript`,
+    `${meetingPath(workspaceId, meetingId)}/transcript`,
     { params: { limit: 500 } }
   );
   return data.data;
@@ -109,12 +132,13 @@ async function fetchTranscriptSegments(
 
 export function useTranscriptSegments(
   meetingId: string | undefined,
+  workspaceId: string | undefined,
   options?: Partial<UseQueryOptions<TranscriptSegment[]>>
 ) {
   return useQuery({
     queryKey: meetingKeys.transcript(meetingId ?? ""),
-    queryFn: () => fetchTranscriptSegments(meetingId!),
-    enabled: !!meetingId,
+    queryFn: () => fetchTranscriptSegments(workspaceId!, meetingId!),
+    enabled: !!meetingId && !!workspaceId,
     staleTime: 60_000,
     ...options,
   });
@@ -122,21 +146,22 @@ export function useTranscriptSegments(
 
 // ─── Action Items ───────────────────────────────────────────────────────────
 
-async function fetchActionItems(meetingId: string): Promise<ActionItem[]> {
-  const { data } = await apiClient.get<ApiResponse<ActionItem[]>>(
-    `/meetings/${meetingId}/action-items`
+async function fetchActionItems(workspaceId: string, meetingId: string): Promise<ActionItem[]> {
+  const { data } = await apiClient.get<ApiResponse<(ActionItem & ApiAiOutput)[]>>(
+    `${meetingPath(workspaceId, meetingId)}/action-items`
   );
-  return data.data;
+  return data.data.map((item) => fromApi<ActionItem>(item));
 }
 
 export function useActionItems(
   meetingId: string | undefined,
+  workspaceId: string | undefined,
   options?: Partial<UseQueryOptions<ActionItem[]>>
 ) {
   return useQuery({
     queryKey: meetingKeys.actionItems(meetingId ?? ""),
-    queryFn: () => fetchActionItems(meetingId!),
-    enabled: !!meetingId,
+    queryFn: () => fetchActionItems(workspaceId!, meetingId!),
+    enabled: !!meetingId && !!workspaceId,
     staleTime: 30_000,
     ...options,
   });
@@ -144,29 +169,51 @@ export function useActionItems(
 
 // ─── Decisions ──────────────────────────────────────────────────────────────
 
-async function fetchDecisions(meetingId: string): Promise<Decision[]> {
-  const { data } = await apiClient.get<ApiResponse<Decision[]>>(
-    `/meetings/${meetingId}/decisions`
+async function fetchDecisions(workspaceId: string, meetingId: string): Promise<Decision[]> {
+  const { data } = await apiClient.get<ApiResponse<(Decision & ApiAiOutput)[]>>(
+    `${meetingPath(workspaceId, meetingId)}/decisions`
   );
-  return data.data;
+  return data.data.map((item) => fromApi<Decision>(item));
 }
 
 export function useDecisions(
   meetingId: string | undefined,
+  workspaceId: string | undefined,
   options?: Partial<UseQueryOptions<Decision[]>>
 ) {
   return useQuery({
     queryKey: meetingKeys.decisions(meetingId ?? ""),
-    queryFn: () => fetchDecisions(meetingId!),
-    enabled: !!meetingId,
+    queryFn: () => fetchDecisions(workspaceId!, meetingId!),
+    enabled: !!meetingId && !!workspaceId,
     staleTime: 60_000,
     ...options,
+  });
+}
+
+// ─── Recording ──────────────────────────────────────────────────────────────
+
+/** Short-lived signed URL of the stored audio. Meetings without a recording return 404. */
+export function useMediaUrl(meetingId: string | undefined, workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: meetingKeys.media(meetingId ?? ""),
+    queryFn: async () => {
+      const { data } = await apiClient.get<{ media_url: string }>(
+        `${meetingPath(workspaceId!, meetingId!)}/media-url`
+      );
+      return data.media_url;
+    },
+    enabled: !!meetingId && !!workspaceId,
+    retry: false,
+    // The URL is signed for an hour; refetching sooner would restart playback.
+    staleTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
 // ─── Patch Action Item ──────────────────────────────────────────────────────
 
 interface PatchActionItemPayload {
+  workspaceId: string;
   meetingId: string;
   itemId: string;
   status?: "open" | "completed";
@@ -178,12 +225,13 @@ interface PatchActionItemPayload {
 async function patchActionItem(
   payload: PatchActionItemPayload
 ): Promise<ActionItem> {
-  const { meetingId, itemId, ...body } = payload;
-  const { data } = await apiClient.patch<ApiResponse<ActionItem>>(
-    `/meetings/${meetingId}/action-items/${itemId}`,
+  const { workspaceId, meetingId, itemId, ...body } = payload;
+  // This route returns the item itself, without a `data` envelope.
+  const { data } = await apiClient.patch<ActionItem & ApiAiOutput>(
+    `${meetingPath(workspaceId, meetingId)}/action-items/${itemId}`,
     body
   );
-  return data.data;
+  return fromApi<ActionItem>(data);
 }
 
 export function usePatchActionItem() {
@@ -208,22 +256,24 @@ export function usePatchActionItem() {
 // ─── Summary Versions ───────────────────────────────────────────────────────
 
 async function fetchSummaryVersions(
+  workspaceId: string,
   meetingId: string
 ): Promise<SummaryVersion[]> {
   const { data } = await apiClient.get<ApiResponse<SummaryVersion[]>>(
-    `/meetings/${meetingId}/summaries`
+    `${meetingPath(workspaceId, meetingId)}/summaries`
   );
   return data.data;
 }
 
 export function useSummaryVersions(
   meetingId: string | undefined,
+  workspaceId: string | undefined,
   options?: Partial<UseQueryOptions<SummaryVersion[]>>
 ) {
   return useQuery({
     queryKey: meetingKeys.summaries(meetingId ?? ""),
-    queryFn: () => fetchSummaryVersions(meetingId!),
-    enabled: !!meetingId,
+    queryFn: () => fetchSummaryVersions(workspaceId!, meetingId!),
+    enabled: !!meetingId && !!workspaceId,
     staleTime: 60_000,
     ...options,
   });
@@ -232,10 +282,12 @@ export function useSummaryVersions(
 export function useRegenerateSummary() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (meetingId: string) => {
-      await apiClient.post(`/meetings/${meetingId}/summaries/regenerate`);
+    mutationFn: async ({ workspaceId, meetingId }: { workspaceId: string; meetingId: string }) => {
+      await apiClient.post(`${meetingPath(workspaceId, meetingId)}/summaries/regenerate`, {
+        reason: "user_requested",
+      });
     },
-    onSuccess: (_data, meetingId) => {
+    onSuccess: (_data, { meetingId }) => {
       void qc.invalidateQueries({
         queryKey: meetingKeys.summaries(meetingId),
       });
@@ -271,18 +323,18 @@ export function useDeleteMeeting() {
 // ─── Rename Speaker ────────────────────────────────────────────────────────
 
 interface RenameSpeakerPayload {
+  workspaceId: string;
   meetingId: string;
   speakerLabel: string;
   speakerName: string;
 }
 
-async function renameSpeaker(payload: RenameSpeakerPayload): Promise<TranscriptSegment[]> {
-  const { meetingId, speakerLabel, speakerName } = payload;
-  const { data } = await apiClient.patch<ApiResponse<TranscriptSegment[]>>(
-    `/meetings/${meetingId}/transcript/speakers/${encodeURIComponent(speakerLabel)}`,
+async function renameSpeaker(payload: RenameSpeakerPayload): Promise<void> {
+  const { workspaceId, meetingId, speakerLabel, speakerName } = payload;
+  await apiClient.patch(
+    `${meetingPath(workspaceId, meetingId)}/transcript/speakers/${encodeURIComponent(speakerLabel)}`,
     { speaker_name: speakerName }
   );
-  return data.data;
 }
 
 export function useRenameSpeaker() {
