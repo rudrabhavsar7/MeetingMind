@@ -17,7 +17,7 @@ from app.api.v1.meeting_actions import router as meeting_actions_router
 from app.api.v1.transcript import router as transcript_router
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
-from app.models.enums import MediaKind, MeetingSourceType, MeetingStatus
+from app.models.enums import MediaKind, MeetingSourceApp, MeetingSourceType, MeetingStatus
 from app.models.meeting import ActionItem, Decision, MediaObject, TranscriptSegment
 from app.models.workspace import WorkspaceMembership
 from app.schemas.meeting import (
@@ -313,8 +313,8 @@ async def generate_presigned_url(
         workspace_id=workspace_id,
         created_by_user_id=membership.user_id,
         title=payload.title,
-        source_type=MeetingSourceType.STANDALONE_WEB_CAPTURE,  # Use generic for imports or add IMPORT enum
-        source_app="file_import",
+        source_type=MeetingSourceType.RECORDING_IMPORT,
+        source_app=MeetingSourceApp.IMPORT,
         status=MeetingStatus.RECORDING,
     )
 
@@ -348,6 +348,14 @@ async def import_complete(
     meeting = await meeting_service.get_meeting(payload.meeting_id)
     if not meeting or meeting.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="Meeting not found")
+
+    # The key comes from the client; only this meeting's own upload may be processed.
+    if not payload.object_key.startswith(f"workspaces/{workspace_id}/meetings/{meeting.id}/imports/"):
+        raise HTTPException(status_code=400, detail="Object does not belong to this import")
+
+    # A repeat call must not queue the pipeline twice.
+    if meeting.status != MeetingStatus.RECORDING:
+        return ImportCompleteEnvelope(data=ImportCompleteResponse(meeting_id=meeting.id, status=meeting.status.value))
 
     exists = await storage_service.object_exists(payload.object_key)
     if not exists:
