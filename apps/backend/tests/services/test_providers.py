@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import uuid
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from app.services.ai import OpenAILLMService
 from app.services.ai_deps import get_llm_service
 from app.services.embedding_deps import get_embedding_service
 from app.services.providers import ProviderRejected, ProviderUnavailable
+from app.services.transcription import HostedSTTService, build_stt_and_diarization
 from app.tasks.base import PipelineTask
 
 REAL_CLIENT = httpx.AsyncClient
@@ -131,3 +134,59 @@ def test_the_task_does_not_retry_before_the_provider_allows(monkeypatch: pytest.
     PipelineTask.retry(PipelineTask(), exc=ProviderUnavailable("busy"), countdown=30)
     assert countdowns == [900, 30]
     assert ProviderRejected in PipelineTask.dont_autoretry_for
+
+
+def test_the_stt_provider_setting_selects_the_hosted_service() -> None:
+    stt, _ = build_stt_and_diarization(settings(stt_provider="openai", stt_base_url=GROQ))
+    assert isinstance(stt, HostedSTTService)
+
+
+def write_wav(path: Path, seconds: float, rate: int = 16000) -> None:
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(rate)
+        audio.writeframes(b"\x00\x00" * int(seconds * rate))
+
+
+async def test_long_audio_is_split_and_timestamps_are_merged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # 25 s in 10 s pieces with 2 s overlap: pieces start at 0, 8 and 18 s of the recording.
+    replies = [
+        [(1, 3, "one"), (9, 10.8, "two"), (10.8, 12, "three, again in the next piece")],
+        [(1, 2.8, "two, again"), (2.8, 4, "three"), (11, 13, "four, again")],
+        [(1, 3, "four"), (5, 9, "five")],
+    ]
+    lengths: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.content
+        with wave.open(io.BytesIO(body[body.index(b"RIFF") :]), "rb") as piece:
+            lengths.append(piece.getnframes() / piece.getframerate())
+        segments = [{"start": a, "end": b, "text": f" {text} "} for a, b, text in replies[len(lengths) - 1]]
+        segments.append({"start": 0, "end": 1, "text": "Thank you.", "no_speech_prob": 0.9, "avg_logprob": -1.5})
+        return httpx.Response(200, json={"segments": segments})
+
+    requests = serve(monkeypatch, handler)
+    path = tmp_path / "meeting.wav"
+    write_wav(path, 25, rate=8000)  # converted to 16 kHz before it is sent
+    stt = HostedSTTService("whisper", GROQ, "stt-key", "en", chunk_seconds=10, overlap_seconds=2)
+    segments = await stt.transcribe_batch(uuid.uuid4(), str(path))
+
+    assert lengths == [12, 14, 7]
+    assert [(s.sequence_number, s.start_time, s.end_time, s.text) for s in segments] == [
+        (0, 1, 3, "one"),
+        (1, 9, 10.8, "two"),
+        (2, 10.8, 12, "three"),
+        (3, 19, 21, "four"),
+        (4, 23, 25, "five"),
+    ]
+    assert str(requests[0].url) == f"{GROQ}/audio/transcriptions"
+    assert requests[0].headers["authorization"] == "Bearer stt-key"
+    assert b"verbose_json" in requests[0].content
+
+
+async def test_undecodable_audio_is_not_retried(tmp_path: Path) -> None:
+    path = tmp_path / "broken.mp3"
+    path.write_bytes(b"not audio")
+    with pytest.raises(ProviderRejected):
+        await HostedSTTService("whisper", GROQ).transcribe_batch(uuid.uuid4(), str(path))
