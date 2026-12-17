@@ -337,7 +337,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           })
         });
 
-        if (!response.ok) throw new Error("Failed to start meeting on backend");
+        if (!response.ok) {
+          // The server's reason, such as the demo's daily limit, is worth showing.
+          const problem = await response.json().catch(() => null) as { detail?: unknown } | null;
+          throw new Error(typeof problem?.detail === 'string' ? problem.detail : "Failed to start meeting on backend");
+        }
 
         const json = await response.json();
         const { stream_url, stream_token, meeting } = json.data;
