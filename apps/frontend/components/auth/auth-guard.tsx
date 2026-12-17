@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
@@ -10,18 +10,20 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const hydrated = useRef(false);
   const { user, isLoading, hydrateFromSession } = useAuthStore();
+  // True once the refresh cookie has been tried; until then "no user" means nothing.
+  const [sessionChecked, setSessionChecked] = useState(false);
 
   useEffect(() => {
     if (hydrated.current) return;
     hydrated.current = true;
-    void hydrateFromSession();
+    void hydrateFromSession().finally(() => setSessionChecked(true));
   }, [hydrateFromSession]);
 
   useEffect(() => {
-    if (hydrated.current && !isLoading && !user) {
+    if (sessionChecked && !isLoading && !user) {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     }
-  }, [isLoading, pathname, router, user]);
+  }, [isLoading, pathname, router, sessionChecked, user]);
 
   if (isLoading || !user) {
     return (
