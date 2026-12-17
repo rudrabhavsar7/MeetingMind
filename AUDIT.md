@@ -6,6 +6,76 @@ No source files were changed to produce this report. Everything marked **[ran]**
 
 Scratch work (relocked deps, patched Dockerfile, throwaway Postgres) lived outside the repo.
 
+## 0. Status (2026-12-17) — start here
+
+Sections 1–10 below are the Phase 1 audit **as written on 2026-12-15**. Most of the core-flow defects
+in them are fixed; do not read them as current. All fix PRs target `enhance/v1`, not `main`.
+
+### Merged into `enhance/v1`
+| PR | What |
+|---|---|
+| #25 | Bugs blocking live capture and the console end to end |
+| #24 | Authenticated live stream, durable audio handoff, `/end`, pipeline events |
+| #31 | `make up`: exit code, port conflicts, loopback dev bind |
+| #32 | Raw audio retention for live capture |
+| #36 (includes #35) | Celery reliability: retries, idempotency, processing outbox, sweeper (`beat`) |
+| #33 | Recording import end to end |
+
+### Open
+Check `gh pr list` for the current state. On 2026-12-17 all of these were green and conflict-free.
+
+| PR | What | Note |
+|---|---|---|
+| #34 | Sample meeting is opt-in outside development | draft |
+| #37 | Start offline when the Ollama models are cached | draft |
+| #38 | Keep the session across a page reload | ready for review |
+| #39 | Retention applies to imported recordings | ready for review |
+| this PR | This status section | |
+| #1–#3 | Old Copilot PRs (audit §10) | decision still open |
+
+After these merge, `enhance/v1` still has to reach `main`.
+
+### Known gaps
+- Imports have no playback or duration (no `MediaObject` row). A file uploaded without `import-complete` is never deleted.
+- Retained audio is never expired after `raw_audio_retention_days`.
+- Only MP3 import has been tried.
+- `AuthGuard` shows its spinner whenever the auth store is loading, so a profile update or password change remounts the page (from reading the code; not tested).
+- Some task tests fail on a second run when a Redis is reachable (delivery counters live 24 h). Run them with `MEETINGMIND_REDIS_URL` pointing nowhere, as CI effectively does.
+- The CI E2E job is disabled; there is no extension job or image build in CI.
+- From §7, still true in code: `/docs` and `/redoc` always on; `POST /api/v1/worker/ping` unauthenticated; the Nginx auth rate limit is on `/auth/`, not `/api/v1/auth/`; the app uses MinIO root credentials.
+
+### Phase 3 — public demo (next; not started)
+Plan: a **free Oracle Cloud ARM VM** running the Compose stack, **Groq** for the model calls in a demo
+mode, and a **Cloudflare Tunnel** for public HTTPS with no open inbound ports.
+
+Privacy: the product default stays local-only (AGENTS.md, ADR 013). Demo mode is an explicit opt-in that
+sends audio or transcripts to Groq, and traffic passes through Cloudflare. Use only synthetic or public
+recordings, and say so on the demo's screens.
+
+Work, in order:
+1. **ARM first.** Build and start the stack on `linux/arm64`. Nothing has been tried on ARM: check the backend image (PyTorch, faster-whisper, pyannote) and every pinned image, including the MinIO digests.
+2. **Provider wiring.** Found by reading the code:
+   - `tasks/summarization.py` and `services/ai_deps.py` build `OpenAILLMService` without `llm_base_url`, so they would call api.openai.com even when Groq is configured.
+   - `llm_base_url` is shared: with a Groq URL set, the Ollama embedding calls (`tasks/embedding.py`, `api/v1/rag.py`, `services/embedding_deps.py`) would go to Groq too. Embeddings need their own URL.
+   - STT has no hosted provider; only faster-whisper and mock exist. Add one if demo mode should transcribe on Groq.
+   - Keep embeddings on Ollama `nomic-embed-text` (the column is `vector(768)`) unless a hosted model of the same size is confirmed.
+3. **Demo safety:** read-only demo workspace with seeded public data, rate limiting, a usage cap for the Groq key.
+4. **Deploy:** `MEETINGMIND_ENV=production`, `MEETINGMIND_PUBLIC_URL` = tunnel hostname (it is baked into the frontend build), then check WebSockets and signed upload/playback URLs through the tunnel.
+5. **`DEPLOYMENT.md`** with the steps and the limits found.
+
+To confirm before building: current Oracle free-tier ARM size and capacity in the chosen region; Groq
+free-tier rate and file-size limits; Cloudflare's request body limit on the free plan (imports allow 2 GB).
+
+### Phase 4 — after that
+Celery reliability is done (#36). Remaining from §9: CI/CD, observability, containers, database
+(Alembic check in CI, HNSW vs IVFFlat, backup/restore), load test, RustFS/Garage evaluation, a
+least-privilege MinIO account.
+
+### Working on this repo
+- Verify on a scratch Compose project (own `COMPOSE_PROJECT_NAME` and remapped `MEETINGMIND_*_PORT`s); remove it and its volumes afterwards.
+- End-to-end check: `apps/backend/scripts/e2e_live_capture.py` (clip: the LibriVox Gettysburg Address, see `05-devops/IMPROVEMENTS.md`), plus an MP3 import through the console.
+- `docker.md` sections and Compose env blocks are where parallel branches have conflicted: merge `enhance/v1` into the branch, do not rebase.
+
 ## 1. Summary
 
 The repo is a good scaffold with solid auth/workspace/CRUD code and clean lint/type/test results,
