@@ -106,6 +106,21 @@ docker image inspect mm-frontend-after --format '{{.Size}}'
 | Alembic `upgrade head → downgrade base → upgrade head` | clean | clean (3 migrations) | `alembic upgrade head && alembic downgrade base && alembic upgrade head` |
 | Backend tests | 107 passed | 118 passed | `poetry run pytest -q` |
 
+## `make up` reliability (2026-12-16)
+
+Measured on Docker Compose 5.8.1 in a scratch stack (`COMPOSE_PROJECT_NAME=mmfix`) while a second
+MeetingMind stack held the default ports.
+
+| Check | Command | Before | After |
+|---|---|---|---|
+| Fresh start on free ports | `make up; echo $?` | exit 2, `container mmfix-seed-1 exited (0)` | exit 0, and exit 0 again on rerun |
+| Seed failure still fails | `MEETINGMIND_SEED_ADMIN_PASSWORD=short ./scripts/compose-up.sh` | not measured | exit 1 |
+| 7 busy ports | `make up` | names only port 9000, stack left half started | lists all 7 before creating anything |
+| Dev nginx bind | `docker compose ps nginx` | `0.0.0.0:18080`, `[::]:18080` | `127.0.0.1:18080` |
+| `api` recreated with a new address | `curl -w '%{http_code}' http://localhost:18080/api/v1/health/ready` | 502 until nginx restarts | 200 |
+
+The base `docker-compose.yml` alone still publishes nginx on all interfaces.
+
 ## Log of what is still unmeasured
 
 Reliability (task failure rate, retry behaviour), p95 latency, search latency/recall, backup/restore
@@ -151,3 +166,50 @@ Clean copy of the working tree (`git ls-files -co --exclude-standard`), `.env` g
 Final state (`docker compose ps -a`): api, frontend, minio, nginx, ollama, postgres, redis, worker healthy;
 migrate, minio-init, ollama-init, seed exited 0. `GET /api/v1/health/ready` → database/redis/storage `ok`;
 login with the seeded owner → HTTP 200; seeded chunks: 3 rows, 768 dimensions (real `nomic-embed-text` embeddings).
+
+## Live capture end to end (2026-12-16)
+
+Measured on a local merge of `enhance/v1`, `feature/live-audio-handoff` (PR #24) and `fix/e2e-blockers`.
+Clip: first 60 s of the LibriVox "Gettysburg Address" (URL above). CPU only, `base` Whisper,
+`llama3.2:1b`, `nomic-embed-text`, diarization off. Client: `apps/backend/scripts/e2e_live_capture.py`.
+
+Before (merge of the two branches, no fixes), found by running the flow:
+
+| Step | Result |
+|---|---|
+| `POST /extension/connect` | 500 (membership looked up by a non-existent composite key) |
+| `POST /meetings/live` | 500 (`created_by_user_id` not set) |
+| pipeline-events through Nginx | 404 (no upgrade headers) |
+| Transcription | crashed (storage download, then no event loop after assembly) |
+| Task statuses | not in the Postgres enums, so runs and their failure handler both failed |
+| `GET /summaries` | 500 (lazy load) |
+| Summary | "Summary generation failed." with status `completed` (output not JSON) |
+| Lost audio / reconnect | acknowledgements froze (ack 9 and 8 of 29) |
+
+After, one run each:
+
+| Scenario | Command suffix | Last ack / last frame | `/end` to `meeting_completed` |
+|---|---|---|---|
+| Real-time stream | (none) | 119 / 119 | 26.1 s |
+| Socket dropped at 20 s | `--drop-after 20 --speed 4` | 119 / 119 | 42.2 s |
+| 8 frames lost | `--gap 40:47 --speed 4` | 119 / 119 | 24.8 s |
+
+The first pipeline run on an empty model cache took longer (59.8 s, Whisper download included).
+Backend tests: 178 passed on the plain merge, 199 after the fixes (`pytest -q`); extension 28 (`npm test`).
+
+## Celery reliability (2026-12-16)
+
+One run each on a CPU-only Docker Compose stack. Setup and reproduction commands:
+[celery-reliability.md](celery-reliability.md). Operating notes: [RUNBOOK.md](RUNBOOK.md).
+
+| Failure | Before | After |
+|---|---|---|
+| Task delivered twice | transcript doubled, meeting stuck | rows replaced or task skipped |
+| Summary regenerated | second summary added, meeting `failed` in between | new current version; earlier ones and user edits kept |
+| Permanent failure reaches clients | 182 s | immediately |
+| Ollama down during embeddings | `completed` but unsearchable | retried; `completed` once searchable |
+| Worker process killed | task lost | redelivered within 1 s |
+| Worker container killed | stuck | redelivered after the visibility timeout (415 s measured at 360 s) |
+| Redis down at `/end` | stuck for good | queued by the sweeper (166 s after Redis returned) |
+| Capture abandoned | `recording` for good | ended after the idle timeout (188 s measured at 120 s) |
+| Silent recording | not measured | `failed`, `EMPTY_TRANSCRIPT`, 2 s after `/end`; no invented summary |

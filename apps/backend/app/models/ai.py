@@ -88,6 +88,7 @@ class SummaryVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "summary_versions"
     __table_args__ = (
         UniqueConstraint("meeting_id", "version", name="uq_summary_versions_meeting_version"),
+        UniqueConstraint("meeting_id", "task_id", name="uq_summary_versions_meeting_task"),
         Index("ix_summary_versions_workspace_id", "workspace_id"),
         Index("ix_summary_versions_meeting_id", "meeting_id"),
         Index(
@@ -110,6 +111,8 @@ class SummaryVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     kind: Mapped[SummaryKind] = mapped_column(SAEnum(SummaryKind, name="summary_kind", values_callable=enum_values), nullable=False)
     executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    # The task that generated this version: its idempotency key. NULL for hand-written versions.
+    task_id: Mapped[str | None] = mapped_column(String(155), nullable=True)
     key_points: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     status: Mapped[SummaryStatus] = mapped_column(
         SAEnum(SummaryStatus, name="summary_status", values_callable=enum_values),

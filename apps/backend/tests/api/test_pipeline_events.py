@@ -42,9 +42,33 @@ def test_pipeline_events_module_importable():
 
 
 def test_pipeline_broadcaster_singleton():
-    from app.services.pipeline_events import InMemoryPipelineBroadcaster, get_pipeline_broadcaster
+    from app.services.pipeline_events import PipelineEventBroadcaster, get_pipeline_broadcaster
 
     b1 = get_pipeline_broadcaster()
     b2 = get_pipeline_broadcaster()
     assert b1 is b2
-    assert isinstance(b1, InMemoryPipelineBroadcaster)
+    assert isinstance(b1, PipelineEventBroadcaster)  # Redis-backed: workers publish from other processes
+
+
+def test_task_events_are_published_to_the_meeting_channel():
+    import json
+    from unittest.mock import MagicMock, patch
+
+    from app.services.pipeline_events import publish_pipeline_event_sync
+
+    client = MagicMock()
+    with patch("redis.Redis.from_url", return_value=client):
+        publish_pipeline_event_sync("redis://x", "m-1", "transcription_started", segments=3)
+
+    channel, payload = client.publish.call_args.args
+    assert channel == "pipeline:m-1"
+    assert json.loads(payload) == {"type": "transcription_started", "meeting_id": "m-1", "segments": 3}
+
+
+def test_publishing_never_raises_when_redis_is_down():
+    from unittest.mock import patch
+
+    from app.services.pipeline_events import publish_pipeline_event_sync
+
+    with patch("redis.Redis.from_url", side_effect=ConnectionError("down")):
+        publish_pipeline_event_sync("redis://x", "m-1", "transcription_started")  # must not raise

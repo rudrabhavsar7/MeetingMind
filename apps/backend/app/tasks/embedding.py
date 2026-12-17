@@ -3,21 +3,30 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.tasks.base import PermanentTaskError, PipelineTask
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(bind=True, name="app.tasks.embedding.build_embeddings", max_retries=3)
+@celery_app.task(
+    bind=True,
+    base=PipelineTask,
+    name="app.tasks.embedding.build_embeddings",
+    stage="embedding",
+    error_code="EMBEDDING_FAILED",
+)
 def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, object]:
     import asyncio
 
-    from sqlalchemy import select
+    from sqlalchemy import delete, select
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
+    from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, TranscriptChunk, TranscriptSegment
     from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService, chunk_transcript
+    from app.tasks.events import emit
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -34,7 +43,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             segments = list(result.scalars().all())
 
             if not segments:
-                return {"status": "completed", "meeting_id": meeting_id, "chunks_created": 0}
+                raise PermanentTaskError("No speech was transcribed, so there is nothing to search", code="EMPTY_TRANSCRIPT")
 
             seg_dicts = [
                 {
@@ -66,6 +75,10 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             texts = [c["text"] for c in chunked]
             embeddings = await emb_service.embed_texts(texts)
 
+            # Replace in one transaction; the row lock makes a concurrent duplicate wait its turn.
+            await session.refresh(meeting, with_for_update=True)
+            await session.execute(delete(TranscriptChunk).where(TranscriptChunk.meeting_id == mid))
+
             for chunk_data, embedding in zip(chunked, embeddings, strict=False):
                 tc = TranscriptChunk(
                     workspace_id=wid,
@@ -83,6 +96,10 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 )
                 session.add(tc)
 
+            meeting.status = MeetingStatus.COMPLETED
+            meeting.last_error_code = None
+            meeting.last_error_message = None
+            meeting.processing_requested_at = None
             await session.commit()
             return {
                 "status": "completed",
@@ -90,4 +107,8 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 "chunks_created": len(chunked),
             }
 
-    return asyncio.get_event_loop().run_until_complete(_run())
+    emit(meeting_id, "embedding_started")
+    result = asyncio.get_event_loop().run_until_complete(_run())
+    emit(meeting_id, "embedding_completed", chunks=result.get("chunks_created", 0))
+    emit(meeting_id, "meeting_completed")
+    return result

@@ -88,6 +88,11 @@ class Meeting(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     raw_audio_retained: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_error_code: Mapped[str | None] = mapped_column(String(120), nullable=True)
     last_error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # Outbox for the processing pipeline (app/services/processing.py).
+    processing_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processing_queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processing_input_key: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    processing_requeues: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     workspace: Mapped[Workspace] = relationship(back_populates="meetings")

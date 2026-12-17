@@ -69,10 +69,12 @@ export default function MeetingsPage() {
                 Capture
               </Button>
             </Link>
-            <Button variant="outline" size="sm" className="gap-2">
-              <Upload className="h-4 w-4" />
-              Import
-            </Button>
+            <Link href="/meetings/import">
+              <Button variant="outline" size="sm" className="gap-2">
+                <Upload className="h-4 w-4" />
+                Import
+              </Button>
+            </Link>
           </div>
         </div>
       </header>

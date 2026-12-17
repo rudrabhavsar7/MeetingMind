@@ -38,7 +38,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { useMeeting, useTranscriptSegments, useActionItems, useDecisions, usePatchActionItem, useSummaryVersions, useRegenerateSummary, useDeleteMeeting, useRenameSpeaker } from "@/lib/queries/meetings";
+import { useMeeting, useTranscriptSegments, useActionItems, useDecisions, usePatchActionItem, useSummaryVersions, useMediaUrl, useRegenerateSummary, useDeleteMeeting, useRenameSpeaker } from "@/lib/queries/meetings";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePipelineEvents, type PipelineEvent } from "@/hooks/use-pipeline-events";
 import type { TranscriptSegment, ActionItem, SummaryVersion, MeetingStatus } from "@/types/api.types";
@@ -103,6 +103,12 @@ function getPipelineStage(event: PipelineEvent | null): string | null {
   }
 }
 
+function failureMessage(code: string | null | undefined): string {
+  return code === "EMPTY_TRANSCRIPT"
+    ? "No speech was detected in this recording"
+    : "Processing this meeting failed.";
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function MeetingDetailClient() {
@@ -110,7 +116,8 @@ export default function MeetingDetailClient() {
   const router = useRouter();
   const meetingId = params?.id;
   const { user } = useAuthStore();
-  const workspaceId = user?.workspaces?.[0]?.id ?? "default";
+  const userWorkspaceId = user?.workspaces?.[0]?.id;
+  const workspaceId = userWorkspaceId ?? "default";
 
   const [activeTab, setActiveTab] = useState<InsightsTab>("summary");
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
@@ -118,14 +125,18 @@ export default function MeetingDetailClient() {
   const [editingSpeaker, setEditingSpeaker] = useState<string | null>(null);
   const [editSpeakerName, setEditSpeakerName] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
   // ── Queries ────────────────────────────────────────────────────────────────
-  const { data: meeting, isLoading: meetingLoading } = useMeeting(meetingId, workspaceId);
-  const { data: segments, isLoading: segmentsLoading } = useTranscriptSegments(meetingId);
-  const { data: actionItems, isLoading: actionsLoading } = useActionItems(meetingId);
-  const { data: decisions, isLoading: decisionsLoading } = useDecisions(meetingId);
-  const { data: summaryVersions, isLoading: summariesLoading } = useSummaryVersions(meetingId);
+  const { data: meeting, isLoading: meetingLoading, refetch: refetchMeeting } = useMeeting(meetingId, workspaceId);
+  const { data: segments, isLoading: segmentsLoading } = useTranscriptSegments(meetingId, userWorkspaceId);
+  const { data: actionItems, isLoading: actionsLoading } = useActionItems(meetingId, userWorkspaceId);
+  const { data: decisions, isLoading: decisionsLoading } = useDecisions(meetingId, userWorkspaceId);
+  const { data: summaryVersions, isLoading: summariesLoading } = useSummaryVersions(meetingId, userWorkspaceId);
+  const { data: mediaUrl } = useMediaUrl(
+    meeting?.status === "completed" ? meetingId : undefined,
+    userWorkspaceId
+  );
   const { mutate: regenerate, isPending: isRegenerating } = useRegenerateSummary();
   const { mutate: deleteMeeting, isPending: isDeleting } = useDeleteMeeting();
   const { mutate: renameSpeaker, isPending: isRenaming } = useRenameSpeaker();
@@ -138,6 +149,10 @@ export default function MeetingDetailClient() {
     enabled: isMeetingActive,
   });
   const pipelineStage = getPipelineStage(lastEvent);
+  // Fetch the reason as soon as processing fails.
+  useEffect(() => {
+    if (lastEvent?.type === "meeting_failed") void refetchMeeting();
+  }, [lastEvent, refetchMeeting]);
   const userRole = user?.workspaces?.[0]?.role;
   const canDelete = userRole === "owner" || userRole === "admin";
 
@@ -155,7 +170,7 @@ export default function MeetingDetailClient() {
   function toggleActionItem(item: ActionItem) {
     const newStatus = item.status === "open" ? "completed" : "open";
     if (meetingId) {
-      patchItem({ meetingId, itemId: item.id, status: newStatus });
+      patchItem({ workspaceId, meetingId, itemId: item.id, status: newStatus });
     }
   }
 
@@ -172,7 +187,7 @@ export default function MeetingDetailClient() {
   function saveSpeakerName(speakerLabel: string) {
     if (!meetingId || !editSpeakerName.trim()) return;
     renameSpeaker(
-      { meetingId, speakerLabel, speakerName: editSpeakerName.trim() },
+      { workspaceId, meetingId, speakerLabel, speakerName: editSpeakerName.trim() },
       { onSuccess: () => { setEditingSpeaker(null); setEditSpeakerName(""); } }
     );
   }
@@ -206,9 +221,9 @@ export default function MeetingDetailClient() {
 
   const seekToSegment = useCallback((seg: TranscriptSegment) => {
     setActiveSegmentId(seg.id);
-    if (videoRef.current) {
-      videoRef.current.currentTime = seg.start_time;
-      void videoRef.current.play();
+    if (audioRef.current) {
+      audioRef.current.currentTime = seg.start_time;
+      void audioRef.current.play();
     }
     const idx = filteredSegments.findIndex((s) => s.id === seg.id);
     if (idx !== -1) {
@@ -217,12 +232,12 @@ export default function MeetingDetailClient() {
   }, [filteredSegments, rowVirtualizer]);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || displaySegments.length === 0) return;
+    const audio = audioRef.current;
+    if (!audio || displaySegments.length === 0) return;
     
     let lastIndex = 0;
     function onTimeUpdate() {
-      const t = video!.currentTime;
+      const t = audio!.currentTime;
       // Fast path: still in same segment
       if (displaySegments[lastIndex] && t >= displaySegments[lastIndex].start_time && t <= displaySegments[lastIndex].end_time) {
         setActiveSegmentId(prev => prev !== displaySegments[lastIndex].id ? displaySegments[lastIndex].id : prev);
@@ -234,7 +249,7 @@ export default function MeetingDetailClient() {
         setActiveSegmentId(prev => prev !== displaySegments[lastIndex].id ? displaySegments[lastIndex].id : prev);
         return;
       }
-      // Fallback: user seeked video
+      // Fallback: user seeked
       const idx = displaySegments.findIndex(s => t >= s.start_time && t <= s.end_time);
       if (idx !== -1) {
         lastIndex = idx;
@@ -242,9 +257,9 @@ export default function MeetingDetailClient() {
       }
     }
     
-    video.addEventListener("timeupdate", onTimeUpdate);
-    return () => video.removeEventListener("timeupdate", onTimeUpdate);
-  }, [displaySegments]);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    return () => audio.removeEventListener("timeupdate", onTimeUpdate);
+  }, [displaySegments, mediaUrl]);
 
   // If the active segment changes via time update, we don't automatically scroll unless requested,
   // but for now we won't auto-scroll to avoid fighting user scroll.
@@ -290,6 +305,12 @@ export default function MeetingDetailClient() {
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {meeting?.status === "failed" && (
+          <div role="alert" className="px-6 py-2 text-sm border-b border-border bg-destructive/10 text-destructive">
+            {failureMessage(meeting.last_error_code)}
           </div>
         )}
 
@@ -505,8 +526,8 @@ export default function MeetingDetailClient() {
             </div>
           </div>
 
-          {/* Video Player */}
-          {meeting?.source_url && (
+          {/* Recording Player */}
+          {mediaUrl && (
             <div className="flex-shrink-0 border-t border-border bg-muted p-4">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -514,11 +535,12 @@ export default function MeetingDetailClient() {
                   Recording Playback
                 </div>
               </div>
-              <video
-                ref={videoRef}
-                src={meeting.source_url}
+              <audio
+                ref={audioRef}
+                src={mediaUrl}
                 controls
-                className="w-full rounded-md border border-border"
+                preload="metadata"
+                className="w-full"
                 aria-label="Meeting recording"
               />
             </div>
@@ -565,7 +587,7 @@ export default function MeetingDetailClient() {
                     size="sm"
                     className="h-7 text-xs"
                     disabled={isRegenerating || !meetingId}
-                    onClick={() => meetingId && regenerate(meetingId)}
+                    onClick={() => meetingId && regenerate({ workspaceId, meetingId })}
                   >
                     {isRegenerating ? (
                       <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Regenerating…</>
