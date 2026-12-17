@@ -39,6 +39,13 @@ services:
       MEETINGMIND_ENV: ${MEETINGMIND_ENV:-development}
       MEETINGMIND_DEBUG: "true"
 
+  beat:
+    volumes:
+      - ./apps/backend/app:/app/app:ro
+    environment:
+      MEETINGMIND_ENV: ${MEETINGMIND_ENV:-development}
+      MEETINGMIND_DEBUG: "true"
+
   postgres:
     ports:
       - "127.0.0.1:${MEETINGMIND_DEV_PORT_POSTGRES:-5432}:5432"

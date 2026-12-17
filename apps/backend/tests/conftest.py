@@ -10,6 +10,7 @@ os.environ.setdefault("MEETINGMIND_LLM_PROVIDER", "mock")
 os.environ.setdefault("MEETINGMIND_EMBEDDING_PROVIDER", "mock")
 
 from app.main import create_app  # noqa: E402
+from tests.database import db  # noqa: E402, F401
 
 
 @pytest.fixture

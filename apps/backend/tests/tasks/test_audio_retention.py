@@ -56,6 +56,15 @@ class FakeSession:
     async def commit(self) -> None:
         return None
 
+    async def refresh(self, _row: object, **_: object) -> None:
+        return None
+
+    async def execute(self, _statement: object) -> None:
+        return None
+
+    async def scalar(self, _statement: object) -> None:
+        return None
+
     def add(self, _row: object) -> None:
         return None
 
@@ -144,7 +153,6 @@ def run_transcription(monkeypatch: pytest.MonkeyPatch, meeting: Any, *, fail: bo
     monkeypatch.setattr(StorageService, "download_to_path", download)
     monkeypatch.setattr("app.services.transcription.build_stt_and_diarization", lambda _settings: (stt, diarization))
     monkeypatch.setattr("app.tasks.events.emit", lambda *_a, **_k: None)
-    monkeypatch.setattr("app.tasks.events.emit_failure", lambda *_a, **_k: None)
     monkeypatch.setattr(purge_live_audio, "delay", lambda *args: scheduled.append(args))
     monkeypatch.setattr(process_audio, "retry", lambda **_: Retried())
     process_audio.run(str(MEETING), str(WORKSPACE), AUDIO)
@@ -177,11 +185,11 @@ def test_redelivered_transcription_does_not_fail_a_purged_meeting(monkeypatch: p
     async def missing(_self: StorageService, _key: str) -> bool:
         return False
 
-    meeting = make_meeting(retained=False, status=MeetingStatus.COMPLETED)
+    meeting = make_meeting(retained=False, status=MeetingStatus.ANALYZING)
     monkeypatch.setattr(StorageService, "object_exists", missing)
 
     assert run_transcription(monkeypatch, meeting, fail=True) == []
-    assert meeting.status == MeetingStatus.COMPLETED
+    assert meeting.status == MeetingStatus.ANALYZING
 
 
 @pytest.mark.parametrize(("days", "retained"), [(None, False), (30, True)])

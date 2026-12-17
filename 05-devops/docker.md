@@ -42,6 +42,30 @@ The development override publishes every port, Nginx included, on loopback only;
 - Apply CPU/memory limits and GPU reservations based on measured capacity; prevent one model process from exhausting the host.
 - Run Alembic as a controlled one-off release step, not concurrently from every API replica.
 
+## Retries and recovery
+
+Pipeline tasks retry transient errors with exponential backoff and jitter. A meeting stays
+`transcribing` or `analyzing` while retries are pending and is marked `failed` only when none is left.
+A sweeper, scheduled by the `beat` service (run exactly one), queues what was never queued,
+restarts stalled processing and ends abandoned captures.
+
+| Setting (`MEETINGMIND_...`) | Default | Meaning |
+|---|---|---|
+| `TASK_MAX_RETRIES` | 5 | retries before a meeting is marked failed |
+| `TASK_RETRY_BACKOFF_SECONDS` | 30 | first backoff step; doubles, capped at 600 |
+| `TASK_TIME_LIMIT_SECONDS` | 7200 | hard limit for one task run |
+| `TASK_VISIBILITY_TIMEOUT_SECONDS` | 10800 | Redis redelivers an unfinished task after this; kept above the time limit |
+| `LIVE_IDLE_TIMEOUT_MINUTES` | 30 | a recording with no new audio this long is ended and processed |
+| `SWEEPER_DRY_RUN` | false | the sweeper logs what it would do and changes nothing |
+
+A capture left paused longer than the idle timeout is ended too, because the server is not told
+about pauses.
+
+**Upgrading:** start once with `MEETINGMIND_SWEEPER_DRY_RUN=true`. The first sweep picks up meetings
+that are already stuck, and finishing one deletes its raw audio unless it is retained. Steps:
+[RUNBOOK.md](RUNBOOK.md), which also covers the visibility-timeout tradeoff. Measurements:
+[celery-reliability.md](celery-reliability.md).
+
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.

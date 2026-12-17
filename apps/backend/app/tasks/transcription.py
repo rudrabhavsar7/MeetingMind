@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 
+from app.tasks.base import PermanentTaskError, PipelineTask
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -18,21 +19,30 @@ def _schedule_purge(meeting_id: str, workspace_id: str) -> None:
         logger.exception("Could not queue the audio purge for meeting %s; its audio is still stored", meeting_id)
 
 
-@celery_app.task(bind=True, name="app.tasks.transcription.process_audio", max_retries=3)
+@celery_app.task(
+    bind=True,
+    base=PipelineTask,
+    name="app.tasks.transcription.process_audio",
+    stage="transcription",
+    error_code="TRANSCRIPTION_FAILED",
+)
 def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> dict[str, object]:
     import asyncio
     import os
     import tempfile
     from datetime import UTC, datetime
 
+    from sqlalchemy import delete, select
+
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
+    from app.models.ai import SummaryVersion
     from app.models.enums import MeetingStatus
-    from app.models.meeting import Meeting, MeetingParticipant
+    from app.models.meeting import Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
     from app.services.live_audio import assembled_key
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
-    from app.tasks.events import emit, emit_failure
+    from app.tasks.events import emit
 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
@@ -55,6 +65,13 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             ):
                 return {"status": "skipped", "detail": "already_transcribed"}
 
+            # A finished meeting keeps its transcript: replacing it would also drop its search chunks.
+            if meeting.status == MeetingStatus.COMPLETED:
+                return {"status": "skipped", "detail": "already_completed"}
+            # Existing output cites these segments: replacing them would delete its citations.
+            if await session.scalar(select(SummaryVersion.id).where(SummaryVersion.meeting_id == mid).limit(1)):
+                return {"status": "skipped", "detail": "already_summarized"}
+
             meeting.status = MeetingStatus.TRANSCRIBING
             await session.commit()
             emit(meeting_id, "transcription_started")
@@ -66,13 +83,29 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             os.close(fd)
             try:
                 await StorageService(settings).download_to_path(object_key, file_path)
-                segments = await stt.transcribe_batch(mid, file_path)
+                try:
+                    segments = await stt.transcribe_batch(mid, file_path)
+                except ValueError as exc:
+                    if type(exc).__name__ != "InvalidDataError":  # PyAV: not decodable audio
+                        raise
+                    raise PermanentTaskError("The audio could not be decoded") from exc
                 diarization = await diar.diarize_batch(mid, file_path)
 
                 speaker_map: dict[str, str] = {}
                 diar_segments = diarization.get("segments", [])
                 for seg in diar_segments:
                     speaker_map[seg["speaker"]] = f"Speaker {seg['speaker'][-1:]}" if seg["speaker"] else "Unknown"
+
+                # Replace whatever an earlier run stored, in the same transaction as the new rows. The row
+                # lock makes a concurrent duplicate wait instead of adding a second copy.
+                await session.refresh(meeting, with_for_update=True)
+                await session.execute(delete(TranscriptChunk).where(TranscriptChunk.meeting_id == mid))
+                await session.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == mid))
+                await session.execute(
+                    delete(MeetingParticipant).where(
+                        MeetingParticipant.meeting_id == mid, MeetingParticipant.source_participant_id.is_(None)
+                    )
+                )
 
                 for idx, seg in enumerate(segments):
                     matched_speaker = "SPEAKER_00"
@@ -112,14 +145,6 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                     "segments_created": len(segments),
                     "speakers_found": len(participants),
                 }
-            except Exception as exc:
-                meeting.status = MeetingStatus.FAILED
-                meeting.last_error_code = "TRANSCRIPTION_FAILED"
-                meeting.last_error_message = str(exc)[:500]
-                await session.commit()
-                logger.exception("Transcription failed for meeting %s", meeting_id)
-                emit_failure(self, meeting_id, "transcription", "TRANSCRIPTION_FAILED")
-                raise self.retry(exc=exc, countdown=60) from exc
             finally:
                 if os.path.exists(file_path):
                     os.unlink(file_path)

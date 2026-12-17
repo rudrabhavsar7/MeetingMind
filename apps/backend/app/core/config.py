@@ -15,6 +15,26 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["http://localhost:3000"])
     database_url: str = "postgresql+asyncpg://meetingmind:meetingmind@localhost:5432/meetingmind"
     redis_url: str = "redis://localhost:6379/0"
+    # Pipeline task retries: exponential backoff with jitter, then the meeting is marked failed.
+    task_max_retries: int = 5
+    task_retry_backoff_seconds: int = 30
+    # Hard limit for one task run; long recordings transcribed on CPU need room.
+    task_time_limit_seconds: int = 7200
+    # Redis redelivers an unacknowledged task after this long. Kept above the time limit, or a slow
+    # task would be started a second time while still running.
+    task_visibility_timeout_seconds: int = 10800
+    # A task that keeps taking its worker down (out of memory) is given up on after this many starts.
+    task_max_deliveries: int = 3
+    # The periodic sweeper (app/tasks/sweeper.py). A recording with no new audio for the idle
+    # timeout is ended and processed; this includes a capture left paused that long.
+    sweep_interval_seconds: int = 60
+    # Log what the sweeper would do without doing it (use for the first start after an upgrade).
+    sweeper_dry_run: bool = False
+    live_idle_timeout_minutes: int = 30
+    recording_no_audio_timeout_seconds: int = 21600
+    # Unfinished processing untouched for this long is queued again (default: after redelivery).
+    processing_stale_seconds: int | None = None
+    processing_max_requeues: int = 3
     storage_endpoint: str | None = None
     # Origin browsers use to reach object storage, for signed download URLs. Nginx proxies the
     # bucket there; `storage_endpoint` is only resolvable inside the Compose network.

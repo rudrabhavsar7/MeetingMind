@@ -224,6 +224,23 @@ def test_end_queues_processing_exactly_once() -> None:
     build.assert_called_once_with(str(MEETING_ID), str(WS_ID))
 
 
+def test_end_keeps_the_request_when_the_broker_is_down() -> None:
+    client, service = end_client(MeetingStatus.RECORDING)
+    broken, working = MagicMock(), MagicMock()
+    broken.apply_async.side_effect = ConnectionError("broker is down")
+    working.apply_async.return_value = SimpleNamespace(id="task-2")
+
+    with patch("app.tasks.pipeline.build_live_processing_chain", return_value=broken):
+        first = client.post(END_URL, json={})
+    assert first.status_code == 200
+    assert first.json()["data"]["queued_task_id"] is None
+    assert service.meeting.processing_requested_at is not None
+
+    with patch("app.tasks.pipeline.build_live_processing_chain", return_value=working):
+        second = client.post(END_URL, json={})
+    assert second.json()["data"]["queued_task_id"] == "task-2"
+
+
 def test_end_unknown_meeting_is_404() -> None:
     client, _ = end_client(MeetingStatus.RECORDING)
     response = client.post(f"/api/v1/workspaces/{WS_ID}/meetings/{uuid.uuid4()}/end", json={})

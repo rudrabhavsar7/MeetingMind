@@ -18,6 +18,20 @@ jobs:
       run:
         working-directory: apps/backend
 
+    # A disposable database for the tests that check what ends up in Postgres (tests/database.py).
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 5s --health-retries 20
+
+    env:
+      MEETINGMIND_TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci@localhost:5432/test
+
     steps:
       - uses: actions/checkout@v4
 

@@ -131,6 +131,7 @@ class MeetingDetailResponse(BaseModel):
     ended_at: datetime | None = None
     duration_seconds: int | None = None
     raw_audio_retained: bool = False
+    last_error_code: str | None = None
     created_by_user_id: uuid.UUID | None = None
     participant_count: int = 0
 
