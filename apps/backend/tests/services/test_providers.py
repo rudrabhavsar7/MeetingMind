@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.services import providers
-from app.services.ai import OpenAILLMService
+from app.services.ai import OpenAILLMService, split_transcript
 from app.services.ai_deps import get_llm_service
 from app.services.embedding_deps import get_embedding_service
 from app.services.providers import ProviderRejected, ProviderUnavailable
@@ -190,3 +190,32 @@ async def test_undecodable_audio_is_not_retried(tmp_path: Path) -> None:
     path.write_bytes(b"not audio")
     with pytest.raises(ProviderRejected):
         await HostedSTTService("whisper", GROQ).transcribe_batch(uuid.uuid4(), str(path))
+
+
+def test_a_long_transcript_is_split_between_lines_without_losing_any_of_it() -> None:
+    text = "\n".join(f"[SPEAKER_00] line {n} " + "word " * 30 for n in range(40)) + "\n" + "x" * 2500
+    parts = split_transcript(text, 1000)
+    assert max(len(part) for part in parts) <= 1000
+    assert "".join(parts).replace("\n", "").replace(" ", "") == text.replace("\n", "").replace(" ", "")
+    assert split_transcript("short", 1000) == ["short"]
+
+
+async def test_a_long_meeting_is_processed_in_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        prompt = json.loads(request.content)["messages"][0]["content"]
+        if "meeting summarizer" in prompt:
+            return chat('{"executive_summary": "' + ("Whole." if "summaries of consecutive parts" in prompt else "Part.") + '"}')
+        ending = "late" if "LAST LINE" in prompt else "early"
+        return chat(json.dumps({"action_items": [{"text": "Send notes"}, {"text": f"{ending} task"}]}))
+
+    requests = serve(monkeypatch, handler)
+    llm = OpenAILLMService("m", GROQ, max_input_chars=1000)
+    text = "\n".join(["filler " * 20] * 20 + ["LAST LINE"])
+
+    summary = await llm.generate_summary(uuid.uuid4(), text)
+    assert summary.executive_summary == "Whole."
+    prompts = [json.loads(r.content)["messages"][0]["content"] for r in requests]
+    assert len(prompts) > 2 and any("LAST LINE" in p for p in prompts)
+
+    items = await llm.extract_action_items(uuid.uuid4(), text)
+    assert [item.text for item in items] == ["Send notes", "early task", "late task"]

@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     seed_workspace_slug: str = "meetingmind"
     seed_sample_meeting: bool = False
 
+    # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
+    demo_daily_meeting_limit: int = Field(default=0, ge=0)
+
     stream_token_ttl_seconds: int = 900
     # Live audio is persisted to object storage in short parts so any API process (or a restart)
     # can pick a meeting up again; frames are acknowledged only once their part is stored.
@@ -98,6 +101,9 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     # Sent only when set; for reasoning models such as gpt-oss ("low", "medium", "high").
     llm_reasoning_effort: str | None = None
+    # Most transcript characters sent in one request; longer transcripts are processed in parts.
+    # Unset: 8000 for Ollama, 16000 for a hosted API (fits an 8000 tokens-per-minute free tier).
+    llm_max_input_chars: int | None = Field(default=None, ge=1000)
     embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
@@ -110,6 +116,11 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @field_validator("llm_max_input_chars", mode="before")
+    @classmethod
+    def empty_means_default(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
