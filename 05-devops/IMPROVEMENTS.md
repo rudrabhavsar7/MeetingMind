@@ -1,0 +1,215 @@
+---
+Title: MeetingMind — DevOps Improvements Log (measured)
+Status: Living document
+Owner: Arnish Mistry (DevOps / backend infrastructure)
+---
+
+# Improvements log
+
+Every number here was measured on a real run; the command is next to it. Nothing is estimated.
+Single runs, not averages: network-bound timings (image builds) vary run to run, so treat time
+deltas as indicative and size deltas as exact.
+
+Measurement machine: Linux 7.3 x86-64 laptop, Docker 29.10 (classic builder, no BuildKit cache),
+residential network. Date: 2026-12-15/16.
+
+## 1. CI works at all
+
+| | Before | After |
+|---|---|---|
+| Result of CI on `main` | **Invalid workflow — 0 jobs ran** (GitHub: "workflow file issue", 0 s). Run `39014285951`, 2026-10-17. Cause: `sleep: 10` is not a valid step key. | **Green**, first run on `enhance/v1`: run `49595602500` |
+| Backend job | did not run | 2 m 43 s (16:55:32 → 16:58:15 UTC) |
+| Frontend job | did not run | 1 m 44 s (16:55:32 → 16:57:16 UTC) |
+| Extension job | never existed | still not in CI (planned, Phase 4 item 5) |
+| Wall time, whole workflow | n/a | ≈ 2 m 44 s (e2e job gated off) |
+
+For context only: the last green run of the **older** workflow (`33926158372`, 2026-09-04) took
+61 s wall clock (backend 57 s, frontend 57 s, extension 26 s). It is not comparable: it ran before
+the lockfile drifted and had an extension job; the new run installs a much larger locked
+dependency set (torch etc.) and has no extension job yet.
+
+Fixes: valid YAML (verified with `actionlint`), Poetry installed before `setup-python`'s Poetry
+cache, cache keyed on `poetry.lock`, Node 22.
+
+```bash
+gh run list --branch enhance/v1                       # run ids
+gh run view 49595602500 --json jobs --jq '.jobs[]|"\(.name) \(.startedAt) \(.completedAt)"'
+docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest   # workflow lint
+```
+
+## 2. Docker images build
+
+| Image | Before (committed state) | After |
+|---|---|---|
+| Backend | **Build fails** in 42 s: `pyproject.toml changed significantly since poetry.lock was last generated` | builds |
+| Frontend | **Build fails** in 3.2 s: `npm ci` rejects the npm-11 lockfile under `node:20` (npm 10) | builds |
+
+```bash
+time docker build -t mm-audit-backend apps/backend      # before: exit 1, 42.0 s
+docker build -t mm-audit-frontend apps/frontend         # before: exit 1, 3.2 s
+```
+
+## 3. CPU-only backend image (PyTorch CPU wheels, CUDA as a build arg)
+
+"Before" is not the committed repo (which cannot build); it is the committed Dockerfile with only
+the lockfile regenerated (`poetry lock`) so that it builds — Python 3.11, torch **2.15.0+cu132**
+from PyPI with its `nvidia-*` wheels. "After" is the same app on Python 3.12 with torch
+**2.8.0+cpu** from `download.pytorch.org/whl/cpu`. The torch version also changed (2.15 → 2.8,
+needed for pyannote, see below), so the delta is the CPU wheel switch plus that pin; the 6.76 GB
+venv layer in the baseline is dominated by CUDA libraries.
+
+Both are **cold** builds (`--no-cache`), one run each, built one after the other.
+
+| | Before | After | Change |
+|---|---|---|---|
+| Image size | 11,005,582,058 B (**11.0 GB**) | 3,327,728,650 B (**3.33 GB**) | **−69.8 %** |
+| Cold build time | 1783 s (29 m 43 s) | 1308 s (21 m 48 s) | −475 s (−26.6 %); network-dependent |
+| `torch.cuda.is_available()` | n/a (needs GPU) | `False` (CPU wheel) | |
+| `import pyannote.audio` | **fails** (`torchaudio` has no `AudioMetaData`) | works | bug fix, see below |
+
+```bash
+# before (scratch copy of the original Dockerfile + regenerated lock)
+time docker build --no-cache -t baseline apps/backend; docker image inspect baseline --format '{{.Size}}'
+# after
+time docker build --no-cache -t mm-backend-cpu apps/backend; docker image inspect mm-backend-cpu --format '{{.Size}}'
+# GPU hosts
+docker build --build-arg TORCH_VARIANT=cu126 -t mm-backend-gpu apps/backend
+# or via compose:  TORCH_VARIANT=cu126 docker compose build api worker
+```
+
+Bug found while measuring: `pyannote-audio 3.4` imports `torchaudio.AudioMetaData`, which
+torchaudio ≥ 2.9 removed. The stale lock had hidden this; the fresh resolve picked torchaudio 2.11,
+so diarization could never load. Fixed by pinning `torch`/`torchaudio` `<2.9`.
+
+Diarization can be switched off for CPU laptops with `MEETINGMIND_DIARIZATION_ENABLED=false`
+(no pyannote load, no Hugging Face token needed). Whisper model size is `MEETINGMIND_STT_MODEL_SIZE`
+(default `base`; `tiny` is faster on CPU).
+
+## 4. Frontend image
+
+| | Before | After |
+|---|---|---|
+| Build | fails at `npm ci` (3.2 s) | builds, cold `--no-cache`: **234 s** |
+| Size | n/a | 320,496,854 B (**320 MB**) |
+
+```bash
+time docker build --no-cache -t mm-frontend-after apps/frontend
+docker image inspect mm-frontend-after --format '{{.Size}}'
+```
+
+## 5. Other measured facts
+
+| Item | Before | After | Command |
+|---|---|---|---|
+| Celery tasks registered by the worker | **0** | 4 (`ping`, `process_audio`, `generate_summary`, `build_embeddings`) | `celery_app.loader.import_default_modules(); list(celery_app.tasks)` |
+| `alembic check` | drift: `transcript_segments.deleted_at` | `No new upgrade operations detected` | `alembic check` against pgvector/pg16 |
+| Alembic `upgrade head → downgrade base → upgrade head` | clean | clean (3 migrations) | `alembic upgrade head && alembic downgrade base && alembic upgrade head` |
+| Backend tests | 107 passed | 118 passed | `poetry run pytest -q` |
+
+## `make up` reliability (2026-12-16)
+
+Measured on Docker Compose 5.8.1 in a scratch stack (`COMPOSE_PROJECT_NAME=mmfix`) while a second
+MeetingMind stack held the default ports.
+
+| Check | Command | Before | After |
+|---|---|---|---|
+| Fresh start on free ports | `make up; echo $?` | exit 2, `container mmfix-seed-1 exited (0)` | exit 0, and exit 0 again on rerun |
+| Seed failure still fails | `MEETINGMIND_SEED_ADMIN_PASSWORD=short ./scripts/compose-up.sh` | not measured | exit 1 |
+| 7 busy ports | `make up` | names only port 9000, stack left half started | lists all 7 before creating anything |
+| Dev nginx bind | `docker compose ps nginx` | `0.0.0.0:18080`, `[::]:18080` | `127.0.0.1:18080` |
+| `api` recreated with a new address | `curl -w '%{http_code}' http://localhost:18080/api/v1/health/ready` | 502 until nginx restarts | 200 |
+
+The base `docker-compose.yml` alone still publishes nginx on all interfaces.
+
+## Log of what is still unmeasured
+
+Reliability (task failure rate, retry behaviour), p95 latency, search latency/recall, backup/restore
+times and load-test throughput are **not measured yet**; they will be added as Phase 4 items land.
+
+## CI: second green run on `enhance/v1`
+
+GitHub Actions run `49617733111`: Backend 2m17s, Frontend 55s (warm npm/poetry caches), e2e job skipped (gated by `vars.ENABLE_E2E`).
+Command: `gh run view 49617733111 --json jobs --jq '.jobs[] | [.name, .startedAt, .completedAt] | @tsv'`.
+
+## CPU transcription speed (faster-whisper, 1-minute clip)
+
+Real measurement, no estimates. Clip: first 60.0 s of the public-domain LibriVox "Gettysburg Address" recording
+(`archive.org/download/gettysburg_address_librivox/gettysburg_address_lincoln.mp3`), converted with
+`ffmpeg -t 60 -ar 16000 -ac 1 -c:a pcm_s16le`. Run inside the production backend image (`worker` container,
+Python 3.12, torch 2.8.0+cpu, faster-whisper `compute_type="int8"`, `device="cpu"`, `beam_size=5`, `language="en"`)
+on the dev machine (16 logical cores, 15 GB RAM, other containers running at the same time):
+
+```
+docker exec mmfresh-worker-1 python /tmp/bench.py <size>   # times WhisperModel(...) load and transcribe() separately
+```
+
+| Model | First load (incl. download) | Transcribe 60 s audio | Real-time factor | Words |
+|---|---|---|---|---|
+| tiny | 18.7 s | 1.3 s | 0.02 | 109 |
+| base (default) | 28.0 s | 2.2 s | 0.04 | 109 |
+| small | 89.8 s | 6.1 s | 0.10 | 109 |
+
+One run per model (not averaged). Spoken text was identical in length; `tiny`/`base` misspelled "LibriVox"
+(`Librevox`, `Libravox`) while `small` got it right. Weights are cached in the `modelcache` volume, so the load cost
+is paid once. A 16-core desktop is faster than a typical laptop: treat these as an upper bound on speed, not a promise.
+`base` stays the default (smallest download, still far faster than real time); set `MEETINGMIND_STT_MODEL_SIZE=small` for accuracy.
+
+## Compose: fresh-clone start-up
+
+Clean copy of the working tree (`git ls-files -co --exclude-standard`), `.env` generated by `scripts/init-env.sh`, then
+`docker compose up -d --build --wait` with an isolated project name and alternate ports:
+
+- First attempt: failed on the frontend healthcheck (busybox `wget` resolved `localhost` to `::1`) after 17 min 26 s (cold image builds + pulls).
+- Second attempt: failed on the MinIO healthcheck (HTTP 400 without a `Host` header) after 10.9 s.
+- Third attempt: all services healthy or exited 0 in 2 min 40 s (images already built; model weights for Ollama pulled during this run).
+
+Final state (`docker compose ps -a`): api, frontend, minio, nginx, ollama, postgres, redis, worker healthy;
+migrate, minio-init, ollama-init, seed exited 0. `GET /api/v1/health/ready` → database/redis/storage `ok`;
+login with the seeded owner → HTTP 200; seeded chunks: 3 rows, 768 dimensions (real `nomic-embed-text` embeddings).
+
+## Live capture end to end (2026-12-16)
+
+Measured on a local merge of `enhance/v1`, `feature/live-audio-handoff` (PR #24) and `fix/e2e-blockers`.
+Clip: first 60 s of the LibriVox "Gettysburg Address" (URL above). CPU only, `base` Whisper,
+`llama3.2:1b`, `nomic-embed-text`, diarization off. Client: `apps/backend/scripts/e2e_live_capture.py`.
+
+Before (merge of the two branches, no fixes), found by running the flow:
+
+| Step | Result |
+|---|---|
+| `POST /extension/connect` | 500 (membership looked up by a non-existent composite key) |
+| `POST /meetings/live` | 500 (`created_by_user_id` not set) |
+| pipeline-events through Nginx | 404 (no upgrade headers) |
+| Transcription | crashed (storage download, then no event loop after assembly) |
+| Task statuses | not in the Postgres enums, so runs and their failure handler both failed |
+| `GET /summaries` | 500 (lazy load) |
+| Summary | "Summary generation failed." with status `completed` (output not JSON) |
+| Lost audio / reconnect | acknowledgements froze (ack 9 and 8 of 29) |
+
+After, one run each:
+
+| Scenario | Command suffix | Last ack / last frame | `/end` to `meeting_completed` |
+|---|---|---|---|
+| Real-time stream | (none) | 119 / 119 | 26.1 s |
+| Socket dropped at 20 s | `--drop-after 20 --speed 4` | 119 / 119 | 42.2 s |
+| 8 frames lost | `--gap 40:47 --speed 4` | 119 / 119 | 24.8 s |
+
+The first pipeline run on an empty model cache took longer (59.8 s, Whisper download included).
+Backend tests: 178 passed on the plain merge, 199 after the fixes (`pytest -q`); extension 28 (`npm test`).
+
+## Celery reliability (2026-12-16)
+
+One run each on a CPU-only Docker Compose stack. Setup and reproduction commands:
+[celery-reliability.md](celery-reliability.md). Operating notes: [RUNBOOK.md](RUNBOOK.md).
+
+| Failure | Before | After |
+|---|---|---|
+| Task delivered twice | transcript doubled, meeting stuck | rows replaced or task skipped |
+| Summary regenerated | second summary added, meeting `failed` in between | new current version; earlier ones and user edits kept |
+| Permanent failure reaches clients | 182 s | immediately |
+| Ollama down during embeddings | `completed` but unsearchable | retried; `completed` once searchable |
+| Worker process killed | task lost | redelivered within 1 s |
+| Worker container killed | stuck | redelivered after the visibility timeout (415 s measured at 360 s) |
+| Redis down at `/end` | stuck for good | queued by the sweeper (166 s after Redis returned) |
+| Capture abandoned | `recording` for good | ended after the idle timeout (188 s measured at 120 s) |
+| Silent recording | not measured | `failed`, `EMPTY_TRANSCRIPT`, 2 s after `/end`; no invented summary |

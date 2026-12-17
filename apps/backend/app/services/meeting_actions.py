@@ -5,6 +5,7 @@ from typing import Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.ai import AIOutputFeedback, SummaryVersion
 from app.models.enums import ActionItemStatus
@@ -26,7 +27,11 @@ class SqlAlchemyMeetingActionRepository:
         self._session = session
 
     async def list_action_items(self, meeting_id: uuid.UUID, *, status: ActionItemStatus | None = None) -> list[ActionItem]:
-        stmt = select(ActionItem).where(ActionItem.meeting_id == meeting_id, ActionItem.deleted_at.is_(None))
+        stmt = (
+            select(ActionItem)
+            .options(selectinload(ActionItem.citations))
+            .where(ActionItem.meeting_id == meeting_id, ActionItem.deleted_at.is_(None))
+        )
         if status is not None:
             stmt = stmt.where(ActionItem.status == status)
         stmt = stmt.order_by(ActionItem.created_at)
@@ -44,15 +49,26 @@ class SqlAlchemyMeetingActionRepository:
             setattr(item, key, value)
         await self._session.commit()
         await self._session.refresh(item)
+        await self._session.refresh(item, ["citations"])
         return item
 
     async def list_decisions(self, meeting_id: uuid.UUID) -> list[Decision]:
-        stmt = select(Decision).where(Decision.meeting_id == meeting_id, Decision.deleted_at.is_(None)).order_by(Decision.created_at)
+        stmt = (
+            select(Decision)
+            .options(selectinload(Decision.citations))
+            .where(Decision.meeting_id == meeting_id, Decision.deleted_at.is_(None))
+            .order_by(Decision.created_at)
+        )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
     async def list_summary_versions(self, meeting_id: uuid.UUID) -> list[SummaryVersion]:
-        stmt = select(SummaryVersion).where(SummaryVersion.meeting_id == meeting_id).order_by(SummaryVersion.version.desc())
+        stmt = (
+            select(SummaryVersion)
+            .options(selectinload(SummaryVersion.citations))
+            .where(SummaryVersion.meeting_id == meeting_id)
+            .order_by(SummaryVersion.version.desc())
+        )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 

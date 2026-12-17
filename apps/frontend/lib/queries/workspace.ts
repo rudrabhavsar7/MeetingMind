@@ -10,6 +10,7 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
+import { fromApi, meetingPath, type ApiAiOutput } from "@/lib/queries/meetings";
 import type {
   ActionItem,
   ApiResponse,
@@ -69,7 +70,7 @@ async function fetchWorkspaceActionItems(
     `/workspaces/${workspaceId}/action-items`,
     { params: rest }
   );
-  return data;
+  return { ...data, data: data.data.map((item) => fromApi<ActionItem>(item)) };
 }
 
 export function useWorkspaceActionItems(
@@ -99,12 +100,12 @@ interface PatchActionItemPayload {
 async function patchActionItem(
   payload: PatchActionItemPayload
 ): Promise<ActionItem> {
-  const { meetingId, itemId, ...body } = payload;
-  const { data } = await apiClient.patch<{ data: ActionItem }>(
-    `/meetings/${meetingId}/action-items/${itemId}`,
+  const { workspaceId, meetingId, itemId, ...body } = payload;
+  const { data } = await apiClient.patch<ActionItem & ApiAiOutput>(
+    `${meetingPath(workspaceId, meetingId)}/action-items/${itemId}`,
     body
   );
-  return data.data;
+  return fromApi<ActionItem>(data);
 }
 
 export function usePatchWorkspaceActionItem() {

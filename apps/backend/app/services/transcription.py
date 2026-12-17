@@ -4,6 +4,7 @@ import logging
 import uuid
 from typing import Any
 
+from app.core.config import Settings
 from app.models.meeting import TranscriptSegment
 
 logger = logging.getLogger(__name__)
@@ -129,6 +130,16 @@ class PyannoteDiarizationService(DiarizationService):
             return {"segments": [], "speaker_count": 0}
 
 
+class DisabledDiarizationService(DiarizationService):
+    """Used when MEETINGMIND_DIARIZATION_ENABLED=false: no speaker separation, no model download."""
+
+    async def diarize_chunk(self, meeting_id: uuid.UUID, audio_pcm: bytes) -> dict[str, Any]:
+        return {"segments": [], "speaker_count": 0}
+
+    async def diarize_batch(self, meeting_id: uuid.UUID, file_path: str) -> dict[str, Any]:
+        return {"segments": [], "speaker_count": 0}
+
+
 class MockSTTService(STTService):
     async def transcribe_chunk(self, meeting_id: uuid.UUID, audio_pcm: bytes, start_time: float) -> list[TranscriptSegment]:
         return []
@@ -143,3 +154,25 @@ class MockDiarizationService(DiarizationService):
 
     async def diarize_batch(self, meeting_id: uuid.UUID, file_path: str) -> dict[str, Any]:
         return {}
+
+
+def build_stt_and_diarization(settings: Settings) -> tuple[STTService, DiarizationService]:
+    """Choose speech-to-text and diarization implementations from settings."""
+    if settings.use_mock_ai:
+        return MockSTTService(), MockDiarizationService()
+
+    stt = FasterWhisperSTTService(
+        model_size=settings.stt_model_size,
+        device=settings.stt_device,
+        language=settings.stt_language,
+    )
+    if not settings.diarization_enabled:
+        return stt, DisabledDiarizationService()
+    token = settings.diarization_huggingface_token.get_secret_value() if settings.diarization_huggingface_token else None
+    if token is None:
+        # The pyannote model is gated on Hugging Face; without a token loading it would fail the whole job.
+        logger.warning(
+            "Diarization is enabled but MEETINGMIND_DIARIZATION_HUGGINGFACE_TOKEN is not set; running without speaker separation"
+        )
+        return stt, DisabledDiarizationService()
+    return stt, PyannoteDiarizationService(model_name=settings.diarization_model, hf_token=token)

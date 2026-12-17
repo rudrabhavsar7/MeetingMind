@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "enhance/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "enhance/**"]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -18,17 +18,32 @@ jobs:
       run:
         working-directory: apps/backend
 
+    # A disposable database for the tests that check what ends up in Postgres (tests/database.py).
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 5s --health-retries 20
+
+    env:
+      MEETINGMIND_TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci@localhost:5432/test
+
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Poetry
+        run: pipx install poetry
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: poetry
-
-      - name: Install Poetry
-        run: pipx install poetry
+          cache-dependency-path: apps/backend/poetry.lock
 
       - name: Install dependencies
         run: poetry install --no-interaction
@@ -58,7 +73,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
 
@@ -79,6 +94,9 @@ jobs:
 
   e2e:
     name: E2E Tests
+    # Parked: this job cannot pass as written (SQLite backend without migrations,
+    # settings that do not exist). Rebuilt against real Postgres in Phase 4 / CI-CD.
+    if: ${{ vars.ENABLE_E2E == 'true' }}
     runs-on: ubuntu-latest
     needs: [backend, frontend]
     defaults:
@@ -99,14 +117,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Poetry
+        run: pipx install poetry
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: poetry
-
-      - name: Install Poetry
-        run: pipx install poetry
+          cache-dependency-path: apps/backend/poetry.lock
 
       - name: Install Python dependencies
         working-directory: apps/backend
@@ -127,7 +146,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
 
@@ -135,10 +154,11 @@ jobs:
         run: npm ci
 
       - name: Start frontend
-        run: npm run dev &
+        run: |
+          npm run dev &
+          sleep 10
         env:
           API_URL: http://localhost:8000
-        sleep: 10
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium

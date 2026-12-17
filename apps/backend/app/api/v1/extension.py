@@ -28,6 +28,17 @@ from app.schemas.extension import (
 router = APIRouter()
 
 
+async def _find_membership(session: AsyncSession, user_id: uuid.UUID, workspace_id: uuid.UUID) -> WorkspaceMembership | None:
+    # Not session.get(): the primary key is `id`, not (user_id, workspace_id).
+    result = await session.execute(
+        select(WorkspaceMembership).where(
+            WorkspaceMembership.user_id == user_id,
+            WorkspaceMembership.workspace_id == workspace_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 @router.post("/connect", response_model=ExtensionConnectEnvelope)
 async def connect_extension(
     payload: ExtensionConnectRequest,
@@ -35,7 +46,7 @@ async def connect_extension(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ExtensionConnectEnvelope:
-    membership = await session.get(WorkspaceMembership, (current_user.id, payload.workspace_id))
+    membership = await _find_membership(session, current_user.id, payload.workspace_id)
     if not membership:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is not a member of the workspace")
 
@@ -82,7 +93,7 @@ async def get_capabilities(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ExtensionCapabilitiesEnvelope:
-    membership = await session.get(WorkspaceMembership, (current_user.id, workspace_id))
+    membership = await _find_membership(session, current_user.id, workspace_id)
     if not membership:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is not a member of the workspace")
 

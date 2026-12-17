@@ -93,19 +93,43 @@ ci: lint typecheck test build ## Run the full CI check suite locally
 # ===========================================================================
 # Docker Compose
 # ===========================================================================
-.PHONY: up down logs migrate docker-build
+.PHONY: env up up-prod up-gpu down destroy ps logs migrate seed docker-build
 
-up: ## Start all services (development mode)
-	docker compose up -d
+env: ## Create .env with generated secrets (never overwrites an existing one)
+	@./scripts/init-env.sh
 
-down: ## Stop all services
+.env:
+	@./scripts/init-env.sh
+
+up: .env ## Build and start the whole stack (dev profile), wait until every service is healthy
+	./scripts/compose-up.sh
+	@echo
+	@echo "MeetingMind is up: $$(grep -E '^MEETINGMIND_PUBLIC_URL=' .env | cut -d= -f2)"
+
+up-prod: .env ## Same stack without docker-compose.override.yml (no dev ports, no hot reload)
+	./scripts/compose-up.sh -f docker-compose.yml
+
+up-gpu: .env ## Build the backend with CUDA PyTorch and run Whisper on the GPU
+	TORCH_VARIANT=cu126 MEETINGMIND_STT_DEVICE=cuda ./scripts/compose-up.sh
+
+down: ## Stop all services (data volumes are kept)
 	docker compose down
+
+destroy: ## Stop everything AND delete all data volumes (asks for confirmation)
+	@read -r -p "This deletes the database, recordings and model caches. Type 'yes' to continue: " a && [ "$$a" = yes ]
+	docker compose down -v
+
+ps: ## Show service status and health
+	docker compose ps -a
 
 logs: ## Tail service logs
 	docker compose logs -f --tail=100
 
-migrate: ## Run Alembic migrations inside the API container
-	docker compose exec api alembic upgrade head
+migrate: ## Re-run Alembic migrations (they also run automatically on `make up`)
+	docker compose run --rm migrate
+
+seed: ## Re-run the (idempotent) first-run seed
+	docker compose run --rm seed
 
 docker-build: ## Build all Docker images
 	docker compose build

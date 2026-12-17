@@ -30,7 +30,7 @@ Persistent named volumes cover PostgreSQL, MinIO, and model data. Temporary proc
 
 ## 4. Development Profile
 
-Development may publish database/Redis/MinIO ports to loopback only, mount source code, and use reload commands. It uses disposable data and safe placeholder secrets. Production must never use reload servers, bind internal services publicly, mount the source tree, or contain default passwords.
+The development override publishes every port, Nginx included, on loopback only; the base file alone publishes Nginx on all interfaces. `make up` first lists every busy host port (`scripts/check-ports.py`), then starts the stack. Development may publish database/Redis/MinIO ports to loopback only, mount source code, and use reload commands. It uses disposable data and safe placeholder secrets. Production must never use reload servers, bind internal services publicly, mount the source tree, or contain default passwords.
 
 ## 5. Image and Runtime Rules
 
@@ -42,6 +42,69 @@ Development may publish database/Redis/MinIO ports to loopback only, mount sourc
 - Apply CPU/memory limits and GPU reservations based on measured capacity; prevent one model process from exhausting the host.
 - Run Alembic as a controlled one-off release step, not concurrently from every API replica.
 
+## Retries and recovery
+
+Pipeline tasks retry transient errors with exponential backoff and jitter. A meeting stays
+`transcribing` or `analyzing` while retries are pending and is marked `failed` only when none is left.
+A sweeper, scheduled by the `beat` service (run exactly one), queues what was never queued,
+restarts stalled processing and ends abandoned captures.
+
+| Setting (`MEETINGMIND_...`) | Default | Meaning |
+|---|---|---|
+| `TASK_MAX_RETRIES` | 5 | retries before a meeting is marked failed |
+| `TASK_RETRY_BACKOFF_SECONDS` | 30 | first backoff step; doubles, capped at 600 |
+| `TASK_TIME_LIMIT_SECONDS` | 7200 | hard limit for one task run |
+| `TASK_VISIBILITY_TIMEOUT_SECONDS` | 10800 | Redis redelivers an unfinished task after this; kept above the time limit |
+| `LIVE_IDLE_TIMEOUT_MINUTES` | 30 | a recording with no new audio this long is ended and processed |
+| `SWEEPER_DRY_RUN` | false | the sweeper logs what it would do and changes nothing |
+
+A capture left paused longer than the idle timeout is ended too, because the server is not told
+about pauses.
+
+**Upgrading:** start once with `MEETINGMIND_SWEEPER_DRY_RUN=true`. The first sweep picks up meetings
+that are already stuck, and finishing one deletes its raw audio unless it is retained. Steps:
+[RUNBOOK.md](RUNBOOK.md), which also covers the visibility-timeout tradeoff. Measurements:
+[celery-reliability.md](celery-reliability.md).
+
+## Sample data
+
+The seed job can add one sample meeting. `MEETINGMIND_SEED_SAMPLE_MEETING` controls it: unset, it is **on** with the development override (`make up`) and **off** with the base file alone (`make up-prod`, `docker compose -f docker-compose.yml`). A `.env` created before this change sets it to `true` explicitly; remove that line or set `false` before running in production. Turning it off does not delete a sample meeting that already exists: delete it in the console.
+
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
+
+## Raw audio retention
+
+A workspace with `raw_audio_retention_days` unset keeps no raw audio: after a meeting is transcribed, the `purge_live_audio` task deletes its raw audio (live parts and assembled WAV, or the imported recording; about two hours of retries). Failed transcriptions and uploads that were never completed keep their files. With a value set, audio is kept; expiring it after that many days is not implemented. Recordings imported before this applied to imports are not purged retroactively.
+
+## Pinned images
+
+Third-party images are pinned so a fresh clone builds the same stack tomorrow as today.
+
+| Service | Image | Pinned on (UTC) |
+|---|---|---|
+| MinIO server | `cgr.dev/chainguard/minio@sha256:28f164c066f5ed71e8735361910308da83c38782dd239e9a1218f515063a4f9c` (MinIO `RELEASE.2026-12-14T00-10-59Z`) | 2026-12-15 |
+| MinIO client (bucket init) | `cgr.dev/chainguard/minio-client@sha256:22eb4134f7aeea47620be87eb369e39734a19aa4bd7914d58391e70c7b483dd0` | 2026-12-15 |
+
+Both are set through `MINIO_IMAGE` / `MINIO_CLIENT_IMAGE` (see `.env.example`), so swapping the S3 backend needs no compose edit.
+
+**Why Chainguard:** the upstream `minio/minio` community project stopped publishing images and its GitHub repository is archived (last release `RELEASE.2025-10-15T17-29-55Z`); the previously pinned `minio/minio:RELEASE.2024-12-18T13-15-44Z` is no longer pullable. Chainguard keeps rebuilding the image.
+
+**Updating a pin:** `docker pull cgr.dev/chainguard/minio:latest`, read the new digest from `docker image inspect --format '{{index .RepoDigests 0}}'`, then change the default in `docker-compose.yml`/`.env.example` and the date above in one commit.
+
+**Follow-up (Phase 4):** evaluate RustFS and Garage as maintained MinIO replacements using a backend-agnostic S3 compatibility test (put/get, multipart, presigned URLs, healthcheck). The app also still uses MinIO root credentials; a least-privilege service account is planned.
+
+Other pins: `pgvector/pgvector:pg16`, `redis:7-alpine`, `nginx:1.27-alpine`, `ollama/ollama:0.5.4` (tag-pinned, not digest-pinned yet).
+
+## Model downloads
+
+`ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
+and only for providers set to `ollama`. With the models cached, the stack starts without internet access.
+A cached model is never refreshed; to update one: `docker compose exec ollama ollama pull <model>`.
+
+## Healthchecks worth knowing
+
+- The MinIO image has no curl/wget, so its check speaks HTTP through bash `/dev/tcp` and must send a `Host` header (otherwise MinIO answers 400).
+- Inside the frontend/nginx containers use `127.0.0.1`, not `localhost`: busybox `wget` resolves `localhost` to `::1`, where the server does not listen.
+- `minio-client` has no shell, so bucket creation is a single `mc mb --ignore-existing` one-shot container.

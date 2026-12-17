@@ -83,6 +83,8 @@ export interface Meeting {
   ended_at: string | null;
   created_at: string;
   summary_preview: string | null;
+  /** Why processing failed; only the meeting detail response has it. */
+  last_error_code?: string | null;
 }
 
 export interface MeetingDetail extends Meeting {
