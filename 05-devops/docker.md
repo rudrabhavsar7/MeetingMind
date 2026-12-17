@@ -97,6 +97,12 @@ Both are set through `MINIO_IMAGE` / `MINIO_CLIENT_IMAGE` (see `.env.example`), 
 
 Other pins: `pgvector/pgvector:pg16`, `redis:7-alpine`, `nginx:1.27-alpine`, `ollama/ollama:0.5.4` (tag-pinned, not digest-pinned yet).
 
+## Model downloads
+
+`ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
+and only for providers set to `ollama`. With the models cached, the stack starts without internet access.
+A cached model is never refreshed; to update one: `docker compose exec ollama ollama pull <model>`.
+
 ## Healthchecks worth knowing
 
 - The MinIO image has no curl/wget, so its check speaks HTTP through bash `/dev/tcp` and must send a `Host` header (otherwise MinIO answers 400).
