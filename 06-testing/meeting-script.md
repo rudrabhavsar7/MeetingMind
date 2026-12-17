@@ -12,7 +12,7 @@ people and facts are invented. Generate the audio offline with [Piper](https://g
 
 ```bash
 sed -n '/^## Script/,/^## Answer key/p' 06-testing/meeting-script.md | grep -vE '^(##|$)' \
-  | piper -m en_US-lessac-medium.onnx -f meeting.wav
+  | piper -m en_US-lessac-medium.onnx --length-scale 1.2 --sentence-silence 0.95 -f meeting.wav
 ```
 
 The 60 second test clip is the first 60 seconds of the same file.
