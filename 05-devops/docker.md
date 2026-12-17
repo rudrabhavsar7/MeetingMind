@@ -97,6 +97,30 @@ Both are set through `MINIO_IMAGE` / `MINIO_CLIENT_IMAGE` (see `.env.example`), 
 
 Other pins: `pgvector/pgvector:pg16`, `redis:7-alpine`, `nginx:1.27-alpine`, `ollama/ollama:0.5.4` (tag-pinned, not digest-pinned yet).
 
+## AI providers
+
+Speech-to-text, LLM and embeddings are configured separately (`MEETINGMIND_STT_*`, `MEETINGMIND_LLM_*`,
+`MEETINGMIND_EMBEDDING_*`: `PROVIDER`, `MODEL`, `BASE_URL`, `API_KEY`). Everything is local by default.
+
+| Role | `PROVIDER` values | Local default |
+|---|---|---|
+| STT | `local`, `openai` | faster-whisper (`MEETINGMIND_STT_MODEL_SIZE`; `STT_MODEL` applies to `openai` only) |
+| LLM | `ollama`, `openai` | `llama3.2:1b` |
+| Embeddings | `ollama`, `openai` | `nomic-embed-text` (must be 768 dimensions) |
+
+`openai` means any OpenAI-compatible API and has **no default URL**: without a `BASE_URL` the services
+refuse to start, so meeting content goes to a hosted provider only when an operator names it. Example
+values for Groq are in `.env.example`.
+
+Hosted speech-to-text converts audio to 16 kHz mono WAV and sends it in 10 minute pieces (about 19 MB;
+Groq's free tier accepts 25 MB) with a 5 second overlap. A 429 or 5xx is retried with the task backoff,
+never sooner than the provider's `retry-after`; a short rate limit is waited out inside the call. Other
+4xx answers (bad key, unknown model) fail the meeting at once.
+
+**Changed:** embeddings no longer use `MEETINGMIND_LLM_BASE_URL` or `MEETINGMIND_LLM_API_KEY`. If you
+pointed Ollama somewhere else, set `MEETINGMIND_EMBEDDING_BASE_URL` too. An `openai` provider that
+relied on the built-in api.openai.com address must now set its `BASE_URL`.
+
 ## Model downloads
 
 `ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
