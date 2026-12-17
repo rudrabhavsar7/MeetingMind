@@ -103,6 +103,12 @@ function getPipelineStage(event: PipelineEvent | null): string | null {
   }
 }
 
+function failureMessage(code: string | null | undefined): string {
+  return code === "EMPTY_TRANSCRIPT"
+    ? "No speech was detected in this recording"
+    : "Processing this meeting failed.";
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function MeetingDetailClient() {
@@ -122,7 +128,7 @@ export default function MeetingDetailClient() {
   const audioRef = useRef<HTMLAudioElement>(null);
 
   // ── Queries ────────────────────────────────────────────────────────────────
-  const { data: meeting, isLoading: meetingLoading } = useMeeting(meetingId, workspaceId);
+  const { data: meeting, isLoading: meetingLoading, refetch: refetchMeeting } = useMeeting(meetingId, workspaceId);
   const { data: segments, isLoading: segmentsLoading } = useTranscriptSegments(meetingId, userWorkspaceId);
   const { data: actionItems, isLoading: actionsLoading } = useActionItems(meetingId, userWorkspaceId);
   const { data: decisions, isLoading: decisionsLoading } = useDecisions(meetingId, userWorkspaceId);
@@ -143,6 +149,10 @@ export default function MeetingDetailClient() {
     enabled: isMeetingActive,
   });
   const pipelineStage = getPipelineStage(lastEvent);
+  // Fetch the reason as soon as processing fails.
+  useEffect(() => {
+    if (lastEvent?.type === "meeting_failed") void refetchMeeting();
+  }, [lastEvent, refetchMeeting]);
   const userRole = user?.workspaces?.[0]?.role;
   const canDelete = userRole === "owner" || userRole === "admin";
 
@@ -295,6 +305,12 @@ export default function MeetingDetailClient() {
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {meeting?.status === "failed" && (
+          <div role="alert" className="px-6 py-2 text-sm border-b border-border bg-destructive/10 text-destructive">
+            {failureMessage(meeting.last_error_code)}
           </div>
         )}
 

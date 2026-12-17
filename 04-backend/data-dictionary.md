@@ -72,6 +72,7 @@ Required fields:
 - `started_at`, nullable `ended_at`, nullable `duration_seconds`;
 - `raw_audio_retained`, nullable `last_error_code`, nullable safe `last_error_message`;
 - `current_summary_version_id` (nullable FK assigned after summary row exists);
+- the processing outbox: nullable `processing_requested_at`, `processing_queued_at`, `processing_input_key`, and `processing_requeues`;
 - timestamps and nullable `deleted_at`.
 
 `detected`, `connecting`, and similar extension states are client/session states, not durable meeting statuses.
@@ -115,7 +116,7 @@ The run stores identifiers and hashes, not a second uncensored transcript copy.
 
 ### `summary_versions`
 
-`id`, `workspace_id`, `meeting_id`, `ai_processing_run_id`, monotonically increasing `version`, `kind` (`rolling|final|user_edited`), `executive_summary`, `key_points` JSONB array of strings, `status` (`draft|current|superseded`), nullable `edited_by_user_id`, timestamps.
+`id`, `workspace_id`, `meeting_id`, `ai_processing_run_id`, monotonically increasing `version`, nullable `task_id` (the generating task: its idempotency key, unique with `meeting_id`), `kind` (`rolling|final|user_edited`), `executive_summary`, `key_points` JSONB array of strings, `status` (`draft|current|superseded`), nullable `edited_by_user_id`, timestamps.
 
 Unique `(meeting_id, version)`. Only one version per meeting may have `status=current`. A user edit creates a new version and retains citations/lineage.
 

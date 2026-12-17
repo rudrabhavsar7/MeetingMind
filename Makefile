@@ -102,15 +102,15 @@ env: ## Create .env with generated secrets (never overwrites an existing one)
 	@./scripts/init-env.sh
 
 up: .env ## Build and start the whole stack (dev profile), wait until every service is healthy
-	docker compose up -d --build --wait --wait-timeout 1800
+	./scripts/compose-up.sh
 	@echo
 	@echo "MeetingMind is up: $$(grep -E '^MEETINGMIND_PUBLIC_URL=' .env | cut -d= -f2)"
 
 up-prod: .env ## Same stack without docker-compose.override.yml (no dev ports, no hot reload)
-	docker compose -f docker-compose.yml up -d --build --wait --wait-timeout 1800
+	./scripts/compose-up.sh -f docker-compose.yml
 
 up-gpu: .env ## Build the backend with CUDA PyTorch and run Whisper on the GPU
-	TORCH_VARIANT=cu126 MEETINGMIND_STT_DEVICE=cuda docker compose up -d --build --wait --wait-timeout 1800
+	TORCH_VARIANT=cu126 MEETINGMIND_STT_DEVICE=cuda ./scripts/compose-up.sh
 
 down: ## Stop all services (data volumes are kept)
 	docker compose down

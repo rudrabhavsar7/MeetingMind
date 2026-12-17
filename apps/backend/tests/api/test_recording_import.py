@@ -64,8 +64,8 @@ async def complete_import(meeting: Any, object_key: str) -> Any:
     async def get_meeting(_meeting_id: uuid.UUID) -> Any:
         return meeting
 
-    async def update_status(_meeting_id: uuid.UUID, status: MeetingStatus) -> None:
-        meeting.status = status
+    async def update_meeting(updated: Any) -> Any:
+        return updated
 
     async def object_exists(_key: str) -> bool:
         return True
@@ -74,7 +74,7 @@ async def complete_import(meeting: Any, object_key: str) -> Any:
         workspace_id=WORKSPACE,
         payload=ImportCompleteRequest(meeting_id=MEETING, object_key=object_key),
         membership=None,  # type: ignore[arg-type]
-        meeting_service=SimpleNamespace(get_meeting=get_meeting, update_status=update_status),  # type: ignore[arg-type]
+        meeting_service=SimpleNamespace(get_meeting=get_meeting, update_meeting=update_meeting),  # type: ignore[arg-type]
         storage_service=SimpleNamespace(object_exists=object_exists),  # type: ignore[arg-type]
     )
 
@@ -92,7 +92,7 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
 
 
 def new_meeting() -> SimpleNamespace:
-    return SimpleNamespace(id=MEETING, workspace_id=WORKSPACE, status=MeetingStatus.RECORDING)
+    return SimpleNamespace(id=MEETING, workspace_id=WORKSPACE, status=MeetingStatus.RECORDING, processing_queued_at=None)
 
 
 async def test_import_runs_the_whole_pipeline_once(queued: list[tuple[str, str, str]]) -> None:
@@ -103,6 +103,21 @@ async def test_import_runs_the_whole_pipeline_once(queued: list[tuple[str, str, 
 
     assert queued == [(str(MEETING), str(WORKSPACE), KEY)]
     assert (first.data.queued_task_id, second.data.queued_task_id) == ("task-1", None)
+
+
+async def test_import_is_saved_for_the_sweeper_when_the_broker_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreachable(*_: str) -> Any:
+        raise ConnectionError("broker is down")
+
+    monkeypatch.setattr(pipeline, "build_processing_chain", unreachable)
+    meeting = new_meeting()
+
+    response = await complete_import(meeting, KEY)
+
+    assert response.data.queued_task_id is None
+    assert (meeting.status, meeting.processing_input_key) == (MeetingStatus.TRANSCRIBING, KEY)
+    assert meeting.processing_requested_at is not None
+    assert meeting.processing_queued_at is None
 
 
 @pytest.mark.parametrize(

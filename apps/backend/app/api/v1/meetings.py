@@ -45,6 +45,7 @@ from app.schemas.meeting import (
 )
 from app.services.live_audio import FrameError, LiveAudioWriter, parse_frame
 from app.services.meeting import MeetingService, SqlAlchemyMeetingRepository
+from app.services.processing import awaiting_queue, queue_processing, request_processing
 from app.services.storage import StorageError, StorageService
 from app.services.stream_tokens import StreamTokenService, get_stream_token_service
 
@@ -125,6 +126,7 @@ async def get_meeting_detail(
             ended_at=meeting.ended_at,
             duration_seconds=meeting.duration_seconds,
             raw_audio_retained=meeting.raw_audio_retained,
+            last_error_code=meeting.last_error_code,
             created_by_user_id=meeting.created_by_user_id,
             participant_count=participant_count,
         )
@@ -359,12 +361,12 @@ async def import_complete(
     if not exists:
         raise HTTPException(status_code=400, detail="Uploaded file not found in storage")
 
-    await meeting_service.update_status(payload.meeting_id, MeetingStatus.TRANSCRIBING)
-
-    from app.tasks.pipeline import build_processing_chain
-
-    result = build_processing_chain(str(meeting.id), str(workspace_id), payload.object_key).apply_async()
-    queued_task_id = str(result.id)
+    meeting.status = MeetingStatus.TRANSCRIBING
+    request_processing(meeting, payload.object_key)
+    await meeting_service.update_meeting(meeting)
+    queued_task_id = await asyncio.to_thread(queue_processing, meeting)
+    if queued_task_id:
+        await meeting_service.update_meeting(meeting)
 
     return ImportCompleteEnvelope(
         data=ImportCompleteResponse(
@@ -489,12 +491,14 @@ async def end_meeting(
     if meeting.status in (MeetingStatus.RECORDING, MeetingStatus.PAUSED):
         meeting.ended_at = payload.ended_at or datetime.now(UTC)
         meeting.status = MeetingStatus.TRANSCRIBING
+        # Saved before queueing: if the broker is down, the sweeper queues it later.
+        request_processing(meeting)
         await meeting_service.update_meeting(meeting)
 
-        from app.tasks.pipeline import build_live_processing_chain
-
-        result = build_live_processing_chain(str(meeting_id), str(workspace_id)).apply_async()
-        queued_task_id = str(result.id)
+    if meeting.status == MeetingStatus.TRANSCRIBING and awaiting_queue(meeting):
+        queued_task_id = await asyncio.to_thread(queue_processing, meeting)
+        if queued_task_id:
+            await meeting_service.update_meeting(meeting)
 
     return EndMeetingEnvelope(
         data=EndMeetingResponse(

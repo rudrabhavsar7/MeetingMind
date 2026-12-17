@@ -168,6 +168,21 @@ describe("meeting detail page", () => {
     expect(notFound).toEqual([]);
   });
 
+  it("says why a silent meeting failed", async () => {
+    const key = `get ${BASE}`;
+    const saved = responses[key];
+    responses[key] = {
+      data: { ...(saved as { data: object }).data, status: "failed", last_error_code: "EMPTY_TRANSCRIPT" },
+    };
+    try {
+      renderPage();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("No speech was detected in this recording");
+    } finally {
+      responses[key] = saved;
+    }
+  });
+
   it("plays the stored recording, not the meeting app URL", async () => {
     renderPage();
 

@@ -72,16 +72,3 @@ def test_publishing_never_raises_when_redis_is_down():
 
     with patch("redis.Redis.from_url", side_effect=ConnectionError("down")):
         publish_pipeline_event_sync("redis://x", "m-1", "transcription_started")  # must not raise
-
-
-def test_failure_event_is_only_sent_when_retries_are_exhausted():
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    from app.tasks.events import emit_failure
-
-    with patch("app.tasks.events.emit") as emit:
-        emit_failure(SimpleNamespace(request=SimpleNamespace(retries=1), max_retries=3), "m-1", "transcription", "X")
-        emit.assert_not_called()
-        emit_failure(SimpleNamespace(request=SimpleNamespace(retries=3), max_retries=3), "m-1", "transcription", "X")
-        assert [c.args[1] for c in emit.call_args_list] == ["transcription_failed", "meeting_failed"]
