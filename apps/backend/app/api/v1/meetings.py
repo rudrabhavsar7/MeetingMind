@@ -43,7 +43,7 @@ from app.schemas.meeting import (
     StreamTokenRefreshRequest,
     StreamTokenRefreshResponse,
 )
-from app.services.live_audio import FrameError, LiveAudioWriter, parse_frame
+from app.services.live_audio import FrameError, LiveAudioWriter, import_prefix, parse_frame
 from app.services.meeting import MeetingService, SqlAlchemyMeetingRepository
 from app.services.processing import awaiting_queue, queue_processing, request_processing
 from app.services.storage import StorageError, StorageService
@@ -318,7 +318,7 @@ async def generate_presigned_url(
         status=MeetingStatus.RECORDING,
     )
 
-    object_key = f"workspaces/{workspace_id}/meetings/{meeting.id}/imports/{payload.filename}"
+    object_key = f"{import_prefix(workspace_id, meeting.id)}{payload.filename}"
 
     upload_url = await storage_service.generate_presigned_put_url(
         object_key=object_key,
@@ -350,7 +350,7 @@ async def import_complete(
         raise HTTPException(status_code=404, detail="Meeting not found")
 
     # The key comes from the client; only this meeting's own upload may be processed.
-    if not payload.object_key.startswith(f"workspaces/{workspace_id}/meetings/{meeting.id}/imports/"):
+    if not payload.object_key.startswith(import_prefix(workspace_id, meeting.id)):
         raise HTTPException(status_code=400, detail="Object does not belong to this import")
 
     # A repeat call must not queue the pipeline twice.

@@ -72,7 +72,7 @@ Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstra
 
 ## Raw audio retention
 
-A workspace with `raw_audio_retention_days` unset keeps no raw audio: after a live meeting is transcribed, the `purge_live_audio` task deletes its parts and assembled WAV (about two hours of retries). Failed transcriptions keep their audio. With a value set, audio is kept; expiring it after that many days is not implemented. Imported recordings are not purged.
+A workspace with `raw_audio_retention_days` unset keeps no raw audio: after a meeting is transcribed, the `purge_live_audio` task deletes its raw audio (live parts and assembled WAV, or the imported recording; about two hours of retries). Failed transcriptions and uploads that were never completed keep their files. With a value set, audio is kept; expiring it after that many days is not implemented. Recordings imported before this applied to imports are not purged retroactively.
 
 ## Pinned images
 

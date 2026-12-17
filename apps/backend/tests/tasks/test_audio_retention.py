@@ -23,11 +23,13 @@ WORKSPACE = uuid.uuid4()
 MEETING = uuid.uuid4()
 AUDIO = assembled_key(WORKSPACE, MEETING)
 OTHER = assembled_key(WORKSPACE, uuid.uuid4())
+IMPORT = f"workspaces/{WORKSPACE}/meetings/{MEETING}/imports/call.mp3"
+OTHER_IMPORT = f"workspaces/{WORKSPACE}/meetings/{uuid.uuid4()}/imports/call.mp3"
 
 
 class FakeBucket:
     def __init__(self) -> None:
-        self.keys = {part_key(WORKSPACE, MEETING, 0), part_key(WORKSPACE, MEETING, 1000), AUDIO, OTHER}
+        self.keys = {part_key(WORKSPACE, MEETING, 0), part_key(WORKSPACE, MEETING, 1000), AUDIO, OTHER, IMPORT, OTHER_IMPORT}
         self.fail_after: int | None = None
 
     async def list_object_keys(self, prefix: str) -> list[str]:
@@ -104,11 +106,11 @@ def purge() -> dict[str, object]:
 
 
 @pytest.mark.usefixtures("worker_loop")
-def test_purge_deletes_parts_and_assembled_audio(monkeypatch: pytest.MonkeyPatch, bucket: FakeBucket) -> None:
+def test_purge_deletes_live_and_imported_audio(monkeypatch: pytest.MonkeyPatch, bucket: FakeBucket) -> None:
     use_meeting(monkeypatch, make_meeting(retained=False))
 
-    assert purge() == {"status": "purged", "deleted": 3}
-    assert bucket.keys == {OTHER}
+    assert purge() == {"status": "purged", "deleted": 4}
+    assert bucket.keys == {OTHER, OTHER_IMPORT}
 
 
 @pytest.mark.usefixtures("worker_loop")
@@ -116,7 +118,7 @@ def test_purge_keeps_retained_audio(monkeypatch: pytest.MonkeyPatch, bucket: Fak
     use_meeting(monkeypatch, make_meeting(retained=True))
 
     assert purge() == {"status": "retained"}
-    assert len(bucket.keys) == 4
+    assert len(bucket.keys) == 6
 
 
 @pytest.mark.usefixtures("worker_loop")
@@ -127,15 +129,15 @@ def test_purge_can_be_retried(monkeypatch: pytest.MonkeyPatch, bucket: FakeBucke
     bucket.fail_after = 1
     with pytest.raises(Retried):
         purge()
-    assert len(bucket.keys) == 3  # one object went before the failure
+    assert len(bucket.keys) == 5  # one object went before the failure
 
     bucket.fail_after = None
-    assert purge() == {"status": "purged", "deleted": 2}
+    assert purge() == {"status": "purged", "deleted": 3}
     assert purge() == {"status": "purged", "deleted": 0}
-    assert bucket.keys == {OTHER}
+    assert bucket.keys == {OTHER, OTHER_IMPORT}
 
 
-def run_transcription(monkeypatch: pytest.MonkeyPatch, meeting: Any, *, fail: bool = False) -> list[tuple[str, str]]:
+def run_transcription(monkeypatch: pytest.MonkeyPatch, meeting: Any, *, key: str = AUDIO, fail: bool = False) -> list[tuple[str, str]]:
     async def download(_self: StorageService, _key: str, _path: str) -> None:
         if fail:
             raise ConnectionError("cannot read audio")
@@ -155,40 +157,44 @@ def run_transcription(monkeypatch: pytest.MonkeyPatch, meeting: Any, *, fail: bo
     monkeypatch.setattr("app.tasks.events.emit", lambda *_a, **_k: None)
     monkeypatch.setattr(purge_live_audio, "delay", lambda *args: scheduled.append(args))
     monkeypatch.setattr(process_audio, "retry", lambda **_: Retried())
-    process_audio.run(str(MEETING), str(WORKSPACE), AUDIO)
+    process_audio.run(str(MEETING), str(WORKSPACE), key)
     return scheduled
 
 
 @pytest.mark.usefixtures("worker_loop")
-def test_successful_transcription_schedules_the_purge(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert run_transcription(monkeypatch, make_meeting(retained=False)) == [(str(MEETING), str(WORKSPACE))]
+@pytest.mark.parametrize("key", [AUDIO, IMPORT], ids=["live", "import"])
+def test_successful_transcription_schedules_the_purge(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    assert run_transcription(monkeypatch, make_meeting(retained=False), key=key) == [(str(MEETING), str(WORKSPACE))]
 
 
 @pytest.mark.usefixtures("worker_loop")
-def test_transcription_of_retained_audio_schedules_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert run_transcription(monkeypatch, make_meeting(retained=True)) == []
+@pytest.mark.parametrize("key", [AUDIO, IMPORT], ids=["live", "import"])
+def test_transcription_of_retained_audio_schedules_nothing(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    assert run_transcription(monkeypatch, make_meeting(retained=True), key=key) == []
 
 
 @pytest.mark.usefixtures("worker_loop")
-def test_failed_transcription_keeps_the_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("key", [AUDIO, IMPORT], ids=["live", "import"])
+def test_failed_transcription_keeps_the_audio(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
     scheduled: list[object] = []
     monkeypatch.setattr(purge_live_audio, "delay", lambda *args: scheduled.append(args))
 
     with pytest.raises(Retried):
-        run_transcription(monkeypatch, make_meeting(retained=False), fail=True)
+        run_transcription(monkeypatch, make_meeting(retained=False), key=key, fail=True)
 
     assert scheduled == []
 
 
 @pytest.mark.usefixtures("worker_loop")
-def test_redelivered_transcription_does_not_fail_a_purged_meeting(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("key", [AUDIO, IMPORT], ids=["live", "import"])
+def test_redelivered_transcription_does_not_fail_a_purged_meeting(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
     async def missing(_self: StorageService, _key: str) -> bool:
         return False
 
     meeting = make_meeting(retained=False, status=MeetingStatus.ANALYZING)
     monkeypatch.setattr(StorageService, "object_exists", missing)
 
-    assert run_transcription(monkeypatch, meeting, fail=True) == []
+    assert run_transcription(monkeypatch, meeting, key=key, fail=True) == []
     assert meeting.status == MeetingStatus.ANALYZING
 
 

@@ -13,13 +13,13 @@ MAX_RETRIES = 8
 
 @celery_app.task(bind=True, name="app.tasks.retention.purge_live_audio", max_retries=MAX_RETRIES)
 def purge_live_audio(self, meeting_id: str, workspace_id: str) -> dict[str, object]:
-    """Delete a meeting's live audio unless the meeting retains it. Safe to run repeatedly."""
+    """Delete a meeting's raw audio, captured or imported, unless it is retained. Safe to run repeatedly."""
     import asyncio
 
     from app.core.config import get_settings
     from app.db.session import AsyncSessionLocal
     from app.models.meeting import Meeting
-    from app.services.live_audio import live_prefix
+    from app.services.live_audio import raw_audio_prefixes
     from app.services.storage import StorageService
 
     mid = uuid.UUID(meeting_id)
@@ -34,9 +34,9 @@ def purge_live_audio(self, meeting_id: str, workspace_id: str) -> dict[str, obje
                 return {"status": "retained"}
 
         storage = StorageService(get_settings())
-        keys = await storage.list_object_keys(live_prefix(wid, mid))
+        keys = [key for prefix in raw_audio_prefixes(wid, mid) for key in await storage.list_object_keys(prefix)]
         await storage.delete_objects(keys)
-        logger.info("Deleted %d live audio objects for meeting %s", len(keys), meeting_id)
+        logger.info("Deleted %d raw audio objects for meeting %s", len(keys), meeting_id)
         return {"status": "purged", "deleted": len(keys)}
 
     try:
