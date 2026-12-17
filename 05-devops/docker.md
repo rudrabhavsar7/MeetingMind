@@ -117,6 +117,15 @@ Groq's free tier accepts 25 MB) with a 5 second overlap. A 429 or 5xx is retried
 never sooner than the provider's `retry-after`; a short rate limit is waited out inside the call. Other
 4xx answers (bad key, unknown model) fail the meeting at once.
 
+A transcript longer than `MEETINGMIND_LLM_MAX_INPUT_CHARS` (default 8000 for Ollama, 16000 for `openai`)
+is processed in parts: action items and decisions are collected from every part, and the parts'
+summaries are summarised again.
+
+`MEETINGMIND_DEMO_DAILY_MEETING_LIMIT` (default 0, off) refuses new meetings past that many per UTC
+day, across all workspaces, with HTTP 429 and a readable message. Deleting a meeting does not free a
+slot. It caps meetings only: Ask AI questions also spend a hosted provider's quota. Two requests
+arriving together can exceed it by one.
+
 **Changed:** embeddings no longer use `MEETINGMIND_LLM_BASE_URL` or `MEETINGMIND_LLM_API_KEY`. If you
 pointed Ollama somewhere else, set `MEETINGMIND_EMBEDDING_BASE_URL` too. An `openai` provider that
 relied on the built-in api.openai.com address must now set its `BASE_URL`.
