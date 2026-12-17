@@ -65,7 +65,7 @@ class Settings(BaseSettings):
     seed_admin_name: str = "MeetingMind Admin"
     seed_workspace_name: str = "MeetingMind"
     seed_workspace_slug: str = "meetingmind"
-    seed_sample_meeting: bool = True
+    seed_sample_meeting: bool = False
 
     stream_token_ttl_seconds: int = 900
     # Live audio is persisted to object storage in short parts so any API process (or a restart)

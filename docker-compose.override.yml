@@ -39,6 +39,11 @@ services:
       MEETINGMIND_ENV: ${MEETINGMIND_ENV:-development}
       MEETINGMIND_DEBUG: "true"
 
+  # The sample meeting is on by default for development only (production default: off).
+  seed:
+    environment:
+      MEETINGMIND_SEED_SAMPLE_MEETING: ${MEETINGMIND_SEED_SAMPLE_MEETING:-true}
+
   beat:
     volumes:
       - ./apps/backend/app:/app/app:ro
