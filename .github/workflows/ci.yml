@@ -57,6 +57,9 @@ jobs:
       - name: Type check with MyPy
         run: poetry run mypy --strict app/
 
+      - name: Install ffmpeg (audio conversion for hosted speech-to-text)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run tests
         run: poetry run pytest -v --tb=short
 
