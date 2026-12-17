@@ -13,6 +13,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from app.api.v1.rag import _llm_answer
 from app.core.config import Settings
 from app.services import providers
 from app.services.ai import OpenAILLMService, split_transcript
@@ -219,3 +220,11 @@ async def test_a_long_meeting_is_processed_in_parts(monkeypatch: pytest.MonkeyPa
 
     items = await llm.extract_action_items(uuid.uuid4(), text)
     assert [item.text for item in items] == ["Send notes", "early task", "late task"]
+
+
+async def test_ask_ai_can_use_its_own_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = serve(monkeypatch, lambda _: chat("An answer"))
+    config = settings(llm_provider="openai", llm_base_url=GROQ, llm_model="summaries", llm_chat_model="questions")
+    assert await _llm_answer(config, "q", "context") == "An answer"
+    await get_llm_service(config).answer("q")
+    assert [json.loads(r.content)["model"] for r in requests] == ["questions", "summaries"]

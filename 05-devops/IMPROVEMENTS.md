@@ -259,7 +259,7 @@ The call counts come from a probe that runs the three `LLMService` methods insid
 
 ## Local LLM vs Groq LLM (2026-12-18)
 
-Speech-to-text was **local `base` Whisper in both columns**; Groq speech-to-text is not measured yet. Local
+Speech-to-text was **local `base` Whisper in both columns** (all providers: next section). Local
 is `llama3.2:1b` (8192 token context); Groq is `openai/gpt-oss-20b`, reasoning effort `low`, free tier.
 Embeddings local. One run each, CPU laptop. Stream speed: real time for the scripted clips, 4x for the
 recording. The recording is the first 900 s of the LibriVox reading of *A Scandal in Bohemia*
@@ -290,3 +290,54 @@ and punctuation are ignored. A clear single narrator and a well known text, so m
 **Free tier limits seen on the account** (`x-ratelimit-*` response headers, `gpt-oss-20b`): 100 requests per
 day, replenished one every 14 min 24 s, and 8000 tokens per minute. A meeting under 16,000 characters is 3
 requests. Ask AI got HTTP 429 right after the 900 s clip was summarised (issue #43).
+
+## Local vs Groq, speech-to-text and LLM (2026-12-18)
+
+**All figures are single runs on one laptop and one free Groq account. Do not read small differences as
+real: the local model's output changed between two runs of the same clip, and network time varies.**
+
+Local = `base` Whisper + `llama3.2:1b`. Groq = `whisper-large-v3-turbo` + `openai/gpt-oss-20b` (reasoning
+effort `low`). Embeddings local in both. Clips as in the sections above (60 s and 208 s of the scripted
+meeting, 900 s of the LibriVox recording). Per-run output: `/end` to `meeting_completed` from
+`apps/backend/scripts/e2e_live_capture.py`, stage times from the worker log.
+
+| | Local | Groq |
+|---|---|---|
+| Transcription task: 60 s / 208 s / 900 s | 5.0 / 10.5 / 49.6 s | 0.9 / 1.7 / 6.3 s |
+| Summary, actions, decisions task: 60 s / 208 s / 900 s | 33.8 / 64.6 / 282.8 s | 2.6 / 1.9 / 22.1 s |
+| `/end` to completed: 208 s / 900 s | 79.4 / 343.6 s | 7.3 / 36.7 s |
+| `/end` to completed: 60 s | not comparable (the local run downloaded Whisper) | 13.0 s (one connection error, retried after 3 s) |
+| Word error rate, scripted 208 s | 1.4 % (7 of 515) | 1.4 % (7 of 515) |
+| Word error rate, LibriVox 900 s | 3.3 % (73 of 2187) | 3.6 % (79 of 2187) |
+| 208 s: decisions found (key: 4) | 2, plus 1 wrong | 4 |
+| 208 s: action items found (key: 4) | 3 | 4 |
+| 60 s: decisions / actions (key: 1 / 1) | 1 + 1 wrong / 1 + 5 wrong | 1 / 1 |
+| 900 s, a story: decisions / actions | 10 / 7 invented | 0 / 1 |
+| 900 s: summary | invents a murder | describes the story |
+
+Groq's speech-to-text did not beat local `base` Whisper on the real recording (3.6 % against 3.3 %, one run
+each), so the hosted benefit is speed, not accuracy; both misheard the scripted `Elena` as `Alina`. Both
+word error rates exclude the spoken LibriVox introduction and ignore case and punctuation. The one action
+item on the story is the narrator reading out the visitor's note (be in your chamber at eight).
+
+### Limits read from the account's response headers
+
+| Model | Requests | Tokens | Audio |
+|---|---|---|---|
+| `openai/gpt-oss-20b` | 100 per day, replenished one per 14 min 24 s | 8000 per minute | |
+| `openai/gpt-oss-120b` | 100 per day, replenished one per 14 min 24 s | 8000 per minute | |
+| `whisper-large-v3-turbo` | 100 per day, replenished one per 14 min 24 s | | no header; Groq's rate limit page lists 1800 s per hour and 7200 s per day |
+
+Each model has its own budget: in one session `gpt-oss-20b` showed 86 requests left while
+`gpt-oss-120b` showed 99. Hosted speech-to-text costs one request per 10 minutes of audio.
+
+### Ask AI on its own model
+
+Questions share a model's budget with the summaries: right after a 900 s meeting was summarised, two
+Ask AI questions got HTTP 429 on `gpt-oss-20b` and fell back to transcript excerpts (issue #43).
+`MEETINGMIND_LLM_CHAT_MODEL=openai/gpt-oss-120b` moves them to the other budget. "What did the team decide
+about the database, and why?" on the 208 s meeting, 3 questions each: both models answered all 3 correctly
+(own Postgres server; the hosted service is over budget after year one; member data stays in the library
+network). `120b` cited its sources more precisely; `20b` twice worded the reason loosely. The questions
+took 0.6 to 1.2 s. The question cap and meeting cap were checked live: the second question and a new
+meeting were refused with HTTP 429 and `Demo limit reached: ...`.

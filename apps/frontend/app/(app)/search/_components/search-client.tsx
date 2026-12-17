@@ -134,11 +134,14 @@ export default function SearchClient() {
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch {
+    } catch (error) {
+      // The demo's daily limit explains itself; anything else gets the generic message.
+      const response = (error as { response?: { status?: number; data?: { detail?: string } } }).response;
+      const limitMessage = response?.status === 429 ? response.data?.detail : undefined;
       const errorMsg: ChatMessage = {
         id: `e-${crypto.randomUUID()}`,
         role: "assistant",
-        content: "Sorry, I couldn\u2019t process your question right now. Please ensure the backend is running and try again.",
+        content: limitMessage ?? "Sorry, I couldn\u2019t process your question right now. Please ensure the backend is running and try again.",
         citations: [],
         created_at: new Date().toISOString(),
       };

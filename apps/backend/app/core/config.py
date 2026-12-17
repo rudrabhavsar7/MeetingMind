@@ -69,6 +69,7 @@ class Settings(BaseSettings):
 
     # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
     demo_daily_meeting_limit: int = Field(default=0, ge=0)
+    demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
 
     stream_token_ttl_seconds: int = 900
     # Live audio is persisted to object storage in short parts so any API process (or a restart)
@@ -101,6 +102,9 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     # Sent only when set; for reasoning models such as gpt-oss ("low", "medium", "high").
     llm_reasoning_effort: str | None = None
+    # Hosted provider only: a different model for Ask AI, so questions do not spend the summary
+    # model's rate limit. Unset: llm_model.
+    llm_chat_model: str | None = None
     # Most transcript characters sent in one request; longer transcripts are processed in parts.
     # Unset: 8000 for Ollama, 16000 for a hosted API (fits an 8000 tokens-per-minute free tier).
     llm_max_input_chars: int | None = Field(default=None, ge=1000)

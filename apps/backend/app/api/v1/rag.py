@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.demo_limit import demo_question_limit
 from app.api.dependencies import require_workspace_member
 from app.db.session import get_db_session
 from app.models.meeting import Meeting, TranscriptChunk
@@ -42,7 +43,7 @@ class ChatResponse(BaseModel):
     citations: list[CitationResponse]
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat", response_model=ChatResponse, dependencies=[Depends(demo_question_limit(require_workspace_member))])
 async def rag_chat(
     workspace_id: uuid.UUID,
     payload: ChatRequest,
@@ -121,6 +122,8 @@ async def _llm_answer(settings: Any, question: str, context: str) -> str:
         f"Question: {question}\n\n"
         f"Provide a concise, accurate answer with citations to specific transcript chunks."
     )
+    if settings.llm_provider == "openai" and settings.llm_chat_model:
+        settings = settings.model_copy(update={"llm_model": settings.llm_chat_model})
     try:
         return await get_llm_service(settings).answer(prompt)
     except Exception:

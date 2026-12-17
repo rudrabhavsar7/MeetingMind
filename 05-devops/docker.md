@@ -121,6 +121,12 @@ A transcript longer than `MEETINGMIND_LLM_MAX_INPUT_CHARS` (default 8000 for Oll
 is processed in parts: action items and decisions are collected from every part, and the parts'
 summaries are summarised again.
 
+`MEETINGMIND_LLM_CHAT_MODEL` (`openai` provider only) answers Ask AI questions with another model. On Groq
+each model has its own rate limit, so questions stop using up the summaries' budget.
+
+`MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT` (default 0, off) caps Ask AI questions per UTC day in the same way,
+counted in Redis (if Redis is unreachable the question is answered and the failure is logged).
+
 `MEETINGMIND_DEMO_DAILY_MEETING_LIMIT` (default 0, off) refuses new meetings past that many per UTC
 day, across all workspaces, with HTTP 429 and a readable message. Deleting a meeting does not free a
 slot. It caps meetings only: Ask AI questions also spend a hosted provider's quota. Two requests
