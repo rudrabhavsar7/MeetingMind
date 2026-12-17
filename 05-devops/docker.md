@@ -66,12 +66,6 @@ that are already stuck, and finishing one deletes its raw audio unless it is ret
 [RUNBOOK.md](RUNBOOK.md), which also covers the visibility-timeout tradeoff. Measurements:
 [celery-reliability.md](celery-reliability.md).
 
-## Model downloads
-
-`ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
-and only for providers set to `ollama`. With the models cached, the stack starts without internet access.
-A cached model is never refreshed; to update one: `docker compose exec ollama ollama pull <model>`.
-
 ## 6. Required Verification Before Calling the Bundle Shippable
 
 Validate a clean-host install, CPU-only mode, GPU mode where supported, bootstrap/invitation flow, WebSocket audio acknowledgements/reconnect, MinIO signed uploads/downloads, AI processing, restart persistence, backup/restore, internal-port isolation, placeholder-secret rejection, and zero meeting-content egress under the default configuration.
@@ -98,6 +92,12 @@ Both are set through `MINIO_IMAGE` / `MINIO_CLIENT_IMAGE` (see `.env.example`), 
 **Follow-up (Phase 4):** evaluate RustFS and Garage as maintained MinIO replacements using a backend-agnostic S3 compatibility test (put/get, multipart, presigned URLs, healthcheck). The app also still uses MinIO root credentials; a least-privilege service account is planned.
 
 Other pins: `pgvector/pgvector:pg16`, `redis:7-alpine`, `nginx:1.27-alpine`, `ollama/ollama:0.5.4` (tag-pinned, not digest-pinned yet).
+
+## Model downloads
+
+`ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,
+and only for providers set to `ollama`. With the models cached, the stack starts without internet access.
+A cached model is never refreshed; to update one: `docker compose exec ollama ollama pull <model>`.
 
 ## Healthchecks worth knowing
 
