@@ -256,3 +256,37 @@ lists. Passing a JSON schema as `format` constrains the output.
 
 The call counts come from a probe that runs the three `LLMService` methods inside the worker container; the
 `format: "json"` column patches the request body back to the old value.
+
+## Local LLM vs Groq LLM (2026-12-18)
+
+Speech-to-text was **local `base` Whisper in both columns**; Groq speech-to-text is not measured yet. Local
+is `llama3.2:1b` (8192 token context); Groq is `openai/gpt-oss-20b`, reasoning effort `low`, free tier.
+Embeddings local. One run each, CPU laptop. Stream speed: real time for the scripted clips, 4x for the
+recording. The recording is the first 900 s of the LibriVox reading of *A Scandal in Bohemia*
+(`adventures_sherlockholmes_1007_librivox`), a 12,032 character transcript: processed in parts locally
+(over 8000), in one request on Groq (under 16000).
+
+| | Local | Groq LLM |
+|---|---|---|
+| Summary, actions, decisions task: 60 s | 33.8 s | 5.9 s |
+| Summary, actions, decisions task: 208 s | 64.6 s | 2.1 s |
+| Summary, actions, decisions task: 900 s | 282.8 s | 28.6 s (includes rate limit waits) |
+| `/end` to completed: 208 s | 79.4 s | 15.7 s |
+| `/end` to completed: 900 s | 343.6 s | 87.6 s |
+| 60 s: decisions (key: 1) | the 1, plus 1 wrong | the 1, plus 1 wrong |
+| 60 s: action items (key: 1) | the 1, plus 5 wrong | the 1 |
+| 208 s: decisions (key: 4) | 2, plus 1 wrong | 3 |
+| 208 s: action items (key: 4) | 3 | 3 |
+| 900 s: action items and decisions (a story: none) | 7 and 10 invented | 0 and 0 |
+| 900 s: summary | invents a murder | describes the story |
+
+Items were judged by hand. The local model varies between runs: the earlier baseline found 2 of 4 action
+items with 3 extra on the same 208 s clip. On the 60 s clip Groq added a year the audio never says.
+
+**Speech-to-text, local `base` Whisper, real recording:** 73 errors in 2187 words, **3.3 %** word error
+rate, against the Project Gutenberg text (eBook 1661). The spoken LibriVox introduction is excluded; case
+and punctuation are ignored. A clear single narrator and a well known text, so meetings will do worse.
+
+**Free tier limits seen on the account** (`x-ratelimit-*` response headers, `gpt-oss-20b`): 100 requests per
+day, replenished one every 14 min 24 s, and 8000 tokens per minute. A meeting under 16,000 characters is 3
+requests. Ask AI got HTTP 429 right after the 900 s clip was summarised (issue #43).
