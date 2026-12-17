@@ -39,7 +39,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     from app.models.ai import SummaryVersion
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
-    from app.services.live_audio import assembled_key
+    from app.services.live_audio import raw_audio_prefixes
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
     from app.tasks.events import emit
@@ -47,7 +47,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     settings = get_settings()
     mid = uuid.UUID(meeting_id)
     wid = uuid.UUID(workspace_id)
-    is_live_audio = object_key == assembled_key(wid, mid)
+    is_raw_audio = object_key.startswith(raw_audio_prefixes(wid, mid))
 
     async def _run():
         async with AsyncSessionLocal() as session:
@@ -58,7 +58,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
 
             # A redelivery after success must not fail the meeting because its audio was purged.
             if (
-                is_live_audio
+                is_raw_audio
                 and not meeting.raw_audio_retained
                 and meeting.status in (MeetingStatus.ANALYZING, MeetingStatus.COMPLETED)
                 and not await StorageService(settings).object_exists(object_key)
@@ -136,7 +136,7 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
                 meeting.duration_seconds = int((meeting.ended_at - meeting.started_at).total_seconds()) if meeting.ended_at else None
                 await session.commit()
                 emit(meeting_id, "transcription_completed", segments=len(segments))
-                if is_live_audio and not meeting.raw_audio_retained:
+                if is_raw_audio and not meeting.raw_audio_retained:
                     _schedule_purge(meeting_id, workspace_id)
 
                 return {

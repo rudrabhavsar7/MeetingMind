@@ -56,6 +56,16 @@ def live_prefix(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
     return f"workspaces/{workspace_id}/meetings/{meeting_id}/live/"
 
 
+def import_prefix(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
+    """Recordings uploaded for a meeting."""
+    return f"workspaces/{workspace_id}/meetings/{meeting_id}/imports/"
+
+
+def raw_audio_prefixes(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> tuple[str, str]:
+    """Where a meeting's raw audio lives: all of it is subject to the retention setting."""
+    return live_prefix(workspace_id, meeting_id), import_prefix(workspace_id, meeting_id)
+
+
 def parts_prefix(workspace_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
     return f"workspaces/{workspace_id}/meetings/{meeting_id}/live/parts/"
 
