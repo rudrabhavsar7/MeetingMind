@@ -28,7 +28,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     from app.models.base import utc_now
     from app.models.enums import ActionItemStatus, MeetingStatus, OutputOrigin, SummaryKind, SummaryStatus
     from app.models.meeting import ActionItem, Decision, Meeting, TranscriptSegment
-    from app.services.ai import MockLLMService, OllamaLLMService, OpenAILLMService
+    from app.services.ai_deps import get_llm_service
     from app.tasks.events import emit
 
     settings = get_settings()
@@ -52,14 +52,7 @@ def generate_summary(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             await session.commit()
             emit(meeting_id, "summarization_started")
 
-            llm: MockLLMService | OllamaLLMService | OpenAILLMService
-            if settings.use_mock_ai or settings.llm_provider == "mock":
-                llm = MockLLMService()
-            elif settings.llm_provider == "ollama":
-                llm = OllamaLLMService(model=settings.llm_model, base_url=settings.llm_base_url or "http://localhost:11434")
-            else:
-                api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-                llm = OpenAILLMService(model=settings.llm_model, api_key=api_key)
+            llm = get_llm_service(settings)
 
             seg_stmt = select(TranscriptSegment).where(TranscriptSegment.meeting_id == mid).order_by(TranscriptSegment.start_time)
             result = await session.execute(seg_stmt)

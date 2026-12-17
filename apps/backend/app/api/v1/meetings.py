@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSoc
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.demo_limit import demo_meeting_limit
 from app.api.dependencies import require_workspace_member
 from app.api.extension_auth import require_member_or_extension
 from app.api.v1.meeting_actions import router as meeting_actions_router
@@ -290,6 +291,7 @@ async def export_markdown(
     "/import/presigned-url",
     response_model=PresignedUrlEnvelope,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(demo_meeting_limit(require_workspace_member))],
 )
 async def generate_presigned_url(
     workspace_id: uuid.UUID,
@@ -400,7 +402,12 @@ def _stream_url(request: Request, settings: Settings, workspace_id: uuid.UUID, m
     return f"{base}{settings.api_v1_prefix}/workspaces/{workspace_id}/meetings/{meeting_id}/stream"
 
 
-@router.post("/live", response_model=LiveMeetingEnvelope, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/live",
+    response_model=LiveMeetingEnvelope,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(demo_meeting_limit(require_member_or_extension))],
+)
 async def create_live_meeting(
     request: Request,
     workspace_id: uuid.UUID,

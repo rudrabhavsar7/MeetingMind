@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
+import os
+import subprocess
+import tempfile
 import uuid
-from typing import Any
+import wave
+from typing import Any, cast
 
 from app.core.config import Settings
 from app.models.meeting import TranscriptSegment
+from app.services.providers import ProviderRejected, bearer, post
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +101,111 @@ class FasterWhisperSTTService(STTService):
         return results
 
 
+class HostedSTTService(STTService):
+    """An OpenAI-compatible ``/audio/transcriptions`` API, such as Groq's.
+
+    Audio is converted to 16 kHz mono WAV and sent in pieces, so a long recording stays under the
+    provider's upload limit (25 MB on Groq's free tier; 10 minutes of this WAV is about 19 MB). Each
+    piece overlaps its neighbours, so no word is cut at a boundary, and a segment is kept by the piece
+    its midpoint belongs to.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str,
+        api_key: str | None = None,
+        language: str | None = None,
+        chunk_seconds: float = 600,
+        overlap_seconds: float = 5,
+    ):
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.language = language
+        self.chunk_seconds = chunk_seconds
+        self.overlap_seconds = overlap_seconds
+
+    async def transcribe_batch(self, meeting_id: uuid.UUID, file_path: str) -> list[TranscriptSegment]:
+        with tempfile.TemporaryDirectory(prefix="mm-stt-") as directory:
+            wav_path = os.path.join(directory, "audio.wav")
+            await asyncio.to_thread(_to_wav, file_path, wav_path)
+            return await self._transcribe_wav(meeting_id, wav_path)
+
+    async def _transcribe_wav(self, meeting_id: uuid.UUID, wav_path: str) -> list[TranscriptSegment]:
+        import httpx
+
+        results: list[TranscriptSegment] = []
+        async with httpx.AsyncClient(timeout=300) as client:
+            with wave.open(wav_path, "rb") as audio:
+                rate = audio.getframerate()
+                duration = audio.getnframes() / rate
+                start = 0.0
+                while start < duration:
+                    end = start + self.chunk_seconds
+                    offset = max(0.0, start - self.overlap_seconds)
+                    audio.setpos(int(offset * rate))
+                    frames = audio.readframes(int((end + self.overlap_seconds - offset) * rate))
+                    data = await self._request(client, _wav_bytes(audio.getparams(), frames))
+                    for seg in data.get("segments") or []:
+                        begins, ends = offset + float(seg["start"]), min(offset + float(seg["end"]), duration)
+                        middle = (begins + ends) / 2
+                        # The last piece keeps everything after its start.
+                        if middle < start or (middle >= end and end < duration):
+                            continue
+                        text = str(seg.get("text", "")).strip()
+                        # Whisper's own silence rule; without it, silence comes back as invented phrases.
+                        silent = seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1
+                        if not text or silent:
+                            continue
+                        results.append(
+                            TranscriptSegment(
+                                workspace_id=uuid.uuid4(),
+                                meeting_id=meeting_id,
+                                client_instance_id=uuid.uuid4(),
+                                speaker_label="SPEAKER_00",
+                                start_time=begins,
+                                end_time=ends,
+                                sequence_number=len(results),
+                                text=text,
+                                is_final=True,
+                                language=self.language,
+                            )
+                        )
+                    start = end
+        return results
+
+    async def _request(self, client: Any, wav: bytes) -> dict[str, Any]:
+        form = {"model": self.model, "response_format": "verbose_json", "temperature": "0"}
+        if self.language:
+            form["language"] = self.language
+        response = await post(
+            client,
+            f"{self.base_url}/audio/transcriptions",
+            waits=3,
+            headers=bearer(self.api_key),
+            data=form,
+            files={"file": ("audio.wav", wav, "audio/wav")},
+        )
+        return cast(dict[str, Any], response.json())
+
+
+def _to_wav(source: str, destination: str) -> None:
+    command = ["ffmpeg", "-v", "error", "-i", source, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", destination]
+    try:
+        subprocess.run(command, check=True, capture_output=True)
+    except subprocess.CalledProcessError as exc:
+        raise ProviderRejected("The audio could not be decoded") from exc
+
+
+def _wav_bytes(params: Any, frames: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as piece:
+        piece.setparams(params)
+        piece.writeframes(frames)
+    return buffer.getvalue()
+
+
 class PyannoteDiarizationService(DiarizationService):
     def __init__(self, model_name: str = "pyannote/speaker-diarization-3.1", hf_token: str | None = None):
         self.model_name = model_name
@@ -161,11 +273,23 @@ def build_stt_and_diarization(settings: Settings) -> tuple[STTService, Diarizati
     if settings.use_mock_ai:
         return MockSTTService(), MockDiarizationService()
 
-    stt = FasterWhisperSTTService(
-        model_size=settings.stt_model_size,
-        device=settings.stt_device,
-        language=settings.stt_language,
-    )
+    stt: STTService
+    if settings.stt_provider == "mock":
+        stt = MockSTTService()
+    elif settings.stt_provider == "openai":
+        assert settings.stt_base_url  # enforced by Settings
+        stt = HostedSTTService(
+            model=settings.stt_model,
+            base_url=settings.stt_base_url,
+            api_key=settings.stt_api_key.get_secret_value() if settings.stt_api_key else None,
+            language=settings.stt_language,
+        )
+    else:
+        stt = FasterWhisperSTTService(
+            model_size=settings.stt_model_size,
+            device=settings.stt_device,
+            language=settings.stt_language,
+        )
     if not settings.diarization_enabled:
         return stt, DisabledDiarizationService()
     token = settings.diarization_huggingface_token.get_secret_value() if settings.diarization_huggingface_token else None

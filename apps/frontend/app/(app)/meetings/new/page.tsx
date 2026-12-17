@@ -30,7 +30,8 @@ type CaptureState =
   | "stopping"      // processing stop
   | "unsupported"   // browser lacks getUserMedia
   | "denied"        // mic permission denied
-  | "device_lost";  // mic disconnected mid-session
+  | "device_lost"   // mic disconnected mid-session
+  | "refused";      // the server will not start a meeting (demo daily limit)
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,7 @@ export default function StandaloneCapturePage() {
   );
   const [elapsed, setElapsed] = useState(0);
   const [meetingTitle, setMeetingTitle] = useState("");
+  const [refusal, setRefusal] = useState("");
   const [transcript, setTranscript] = useState<{ speaker: string; text: string; final: boolean }[]>([]);
 
   const streamRef = useRef<MediaStream | null>(null);
@@ -214,7 +216,13 @@ export default function StandaloneCapturePage() {
 
     } catch (err) {
       console.error(err);
-      if (err instanceof DOMException && err.name === "NotAllowedError") {
+      const response = (err as { response?: { status?: number; data?: { detail?: string } } }).response;
+      if (response?.status === 429 && response.data?.detail) {
+        streamRef.current?.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+        setRefusal(response.data.detail);
+        setCaptureState("refused");
+      } else if (err instanceof DOMException && err.name === "NotAllowedError") {
         setCaptureState("denied");
       } else {
         setCaptureState("unsupported");
@@ -441,7 +449,7 @@ export default function StandaloneCapturePage() {
         )}
 
         {/* ── Error states ── */}
-        {(captureState === "denied" || captureState === "unsupported" || captureState === "device_lost") && (
+        {(captureState === "denied" || captureState === "unsupported" || captureState === "device_lost" || captureState === "refused") && (
           <div className="flex flex-col items-center justify-center py-24 text-center space-y-6">
             {captureState === "device_lost" ? (
               <MicOff className="h-12 w-12 text-destructive/60" />
@@ -453,6 +461,7 @@ export default function StandaloneCapturePage() {
                 {captureState === "denied" && "Microphone access denied"}
                 {captureState === "unsupported" && "Browser not supported"}
                 {captureState === "device_lost" && "Microphone disconnected"}
+                {captureState === "refused" && "Demo limit reached"}
               </p>
               <p className="text-sm text-muted-foreground">
                 {captureState === "denied" &&
@@ -461,6 +470,7 @@ export default function StandaloneCapturePage() {
                   "Your browser does not support microphone capture. Use Chrome 116+ or Firefox 115+."}
                 {captureState === "device_lost" &&
                   "Your microphone was disconnected during recording. The session has been saved up to this point."}
+                {captureState === "refused" && refusal}
               </p>
             </div>
             <Button

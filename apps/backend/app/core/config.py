@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     seed_workspace_slug: str = "meetingmind"
     seed_sample_meeting: bool = False
 
+    # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
+    demo_daily_meeting_limit: int = Field(default=0, ge=0)
+    demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
+
     stream_token_ttl_seconds: int = 900
     # Live audio is persisted to object storage in short parts so any API process (or a restart)
     # can pick a meeting up again; frames are acknowledged only once their part is stored.
@@ -77,6 +81,13 @@ class Settings(BaseSettings):
 
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False
+    # Each AI role has its own provider, base URL, key and model. "openai" means any OpenAI-compatible
+    # API (OpenAI, Groq, a self-hosted server); it has no default URL, so nothing leaves this
+    # deployment unless an operator names the destination.
+    stt_provider: Literal["local", "openai", "mock"] = "local"
+    stt_model: str = "whisper-large-v3-turbo"  # hosted provider; local Whisper uses stt_model_size
+    stt_base_url: str | None = None
+    stt_api_key: SecretStr | None = None
     stt_model_size: str = "base"
     stt_device: str = "cpu"
     stt_language: str | None = None
@@ -89,9 +100,19 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.2:1b"
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
+    # Sent only when set; for reasoning models such as gpt-oss ("low", "medium", "high").
+    llm_reasoning_effort: str | None = None
+    # Hosted provider only: a different model for Ask AI, so questions do not spend the summary
+    # model's rate limit. Unset: llm_model.
+    llm_chat_model: str | None = None
+    # Most transcript characters sent in one request; longer transcripts are processed in parts.
+    # Unset: 8000 for Ollama, 16000 for a hosted API (fits an 8000 tokens-per-minute free tier).
+    llm_max_input_chars: int | None = Field(default=None, ge=1000)
     embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
+    embedding_base_url: str | None = None
+    embedding_api_key: SecretStr | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -99,6 +120,11 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @field_validator("llm_max_input_chars", mode="before")
+    @classmethod
+    def empty_means_default(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -121,6 +147,16 @@ class Settings(BaseSettings):
             known_placeholders = {"change-me", "change-me-in-local-env"}
             if len(secret.encode("utf-8")) < 32 or secret in known_placeholders:
                 raise ValueError("MEETINGMIND_JWT_SECRET must contain at least 32 bytes of generated entropy in staging and production")
+
+        if not self.use_mock_ai:
+            roles = {
+                "STT": (self.stt_provider, self.stt_base_url),
+                "LLM": (self.llm_provider, self.llm_base_url),
+                "EMBEDDING": (self.embedding_provider, self.embedding_base_url),
+            }
+            for role, (provider, base_url) in roles.items():
+                if provider == "openai" and not base_url:
+                    raise ValueError(f"MEETINGMIND_{role}_PROVIDER=openai requires MEETINGMIND_{role}_BASE_URL")
 
         if self.password_reset_notifier == "smtp":
             missing = [

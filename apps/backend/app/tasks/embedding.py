@@ -25,7 +25,8 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
     from app.db.session import AsyncSessionLocal
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, TranscriptChunk, TranscriptSegment
-    from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService, chunk_transcript
+    from app.services.embedding import chunk_transcript
+    from app.services.embedding_deps import get_embedding_service
     from app.tasks.events import emit
 
     settings = get_settings()
@@ -57,20 +58,7 @@ def build_embeddings(self, meeting_id: str, workspace_id: str) -> dict[str, obje
             ]
             chunked = chunk_transcript(seg_dicts, chunk_size=10, overlap=2)
 
-            emb_service: MockEmbeddingService | OllamaEmbeddingService | OpenAIEmbeddingService
-            if settings.use_mock_ai or settings.embedding_provider == "mock":
-                emb_service = MockEmbeddingService(dimensions=settings.embedding_dimensions)
-            elif settings.embedding_provider == "ollama":
-                emb_service = OllamaEmbeddingService(
-                    model=settings.embedding_model,
-                    base_url=settings.llm_base_url or "http://localhost:11434",
-                    dimensions=settings.embedding_dimensions,
-                )
-            else:
-                api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-                emb_service = OpenAIEmbeddingService(
-                    model=settings.embedding_model, api_key=api_key, dimensions=settings.embedding_dimensions
-                )
+            emb_service = get_embedding_service(settings)
 
             texts = [c["text"] for c in chunked]
             embeddings = await emb_service.embed_texts(texts)
