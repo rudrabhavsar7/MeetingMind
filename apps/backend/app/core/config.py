@@ -77,6 +77,13 @@ class Settings(BaseSettings):
 
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False
+    # Each AI role has its own provider, base URL, key and model. "openai" means any OpenAI-compatible
+    # API (OpenAI, Groq, a self-hosted server); it has no default URL, so nothing leaves this
+    # deployment unless an operator names the destination.
+    stt_provider: Literal["local", "openai", "mock"] = "local"
+    stt_model: str = "whisper-large-v3-turbo"  # hosted provider; local Whisper uses stt_model_size
+    stt_base_url: str | None = None
+    stt_api_key: SecretStr | None = None
     stt_model_size: str = "base"
     stt_device: str = "cpu"
     stt_language: str | None = None
@@ -89,9 +96,13 @@ class Settings(BaseSettings):
     llm_model: str = "llama3.2:1b"
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
+    # Sent only when set; for reasoning models such as gpt-oss ("low", "medium", "high").
+    llm_reasoning_effort: str | None = None
     embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
+    embedding_base_url: str | None = None
+    embedding_api_key: SecretStr | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -121,6 +132,16 @@ class Settings(BaseSettings):
             known_placeholders = {"change-me", "change-me-in-local-env"}
             if len(secret.encode("utf-8")) < 32 or secret in known_placeholders:
                 raise ValueError("MEETINGMIND_JWT_SECRET must contain at least 32 bytes of generated entropy in staging and production")
+
+        if not self.use_mock_ai:
+            roles = {
+                "STT": (self.stt_provider, self.stt_base_url),
+                "LLM": (self.llm_provider, self.llm_base_url),
+                "EMBEDDING": (self.embedding_provider, self.embedding_base_url),
+            }
+            for role, (provider, base_url) in roles.items():
+                if provider == "openai" and not base_url:
+                    raise ValueError(f"MEETINGMIND_{role}_PROVIDER=openai requires MEETINGMIND_{role}_BASE_URL")
 
         if self.password_reset_notifier == "smtp":
             missing = [

@@ -12,6 +12,7 @@ from celery import Task
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app.core.config import get_settings
+from app.services.providers import ProviderRejected
 from app.services.storage import ObjectNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -37,11 +38,18 @@ class PipelineTask(Task):  # type: ignore[misc]
     error_code = ""
 
     autoretry_for = (Exception,)
-    dont_autoretry_for = (PermanentTaskError, ObjectNotFoundError, SoftTimeLimitExceeded)
+    dont_autoretry_for = (PermanentTaskError, ProviderRejected, ObjectNotFoundError, SoftTimeLimitExceeded)
     max_retries = get_settings().task_max_retries
     retry_backoff = get_settings().task_retry_backoff_seconds
     retry_backoff_max = 600
     retry_jitter = True
+
+    def retry(self, *args: Any, **kwargs: Any) -> Any:
+        # A rate-limited provider says when to come back; do not come back sooner.
+        retry_after = getattr(kwargs.get("exc"), "retry_after", None)
+        if retry_after:
+            kwargs["countdown"] = max(kwargs.get("countdown") or 0, retry_after)
+        return super().retry(*args, **kwargs)
 
     def before_start(self, task_id: str, args: Any, kwargs: Any) -> None:
         deliveries = _count_delivery(f"{task_id}:{self.request.retries}")

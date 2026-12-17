@@ -4,6 +4,8 @@ import hashlib
 import logging
 from typing import Any, Protocol
 
+from app.services.providers import bearer, post
+
 logger = logging.getLogger(__name__)
 
 
@@ -42,9 +44,9 @@ class OllamaEmbeddingService:
 class OpenAIEmbeddingService:
     def __init__(
         self,
-        model: str = "text-embedding-3-small",
+        model: str,
+        base_url: str,
         api_key: str | None = None,
-        base_url: str = "https://api.openai.com/v1",
         dimensions: int = 768,
     ):
         self.model = model
@@ -55,14 +57,13 @@ class OpenAIEmbeddingService:
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         import httpx
 
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                f"{self.base_url}/embeddings",
-                headers=headers,
+            resp = await post(
+                client,
+                f"{self.base_url.rstrip('/')}/embeddings",
+                headers=bearer(self.api_key),
                 json={"model": self.model, "input": texts, "dimensions": self.dimensions},
             )
-            resp.raise_for_status()
             data = resp.json()["data"]
             return [item["embedding"] for item in sorted(data, key=lambda x: x["index"])]
 

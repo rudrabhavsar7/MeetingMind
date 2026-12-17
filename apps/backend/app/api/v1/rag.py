@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -13,8 +14,10 @@ from app.api.dependencies import require_workspace_member
 from app.db.session import get_db_session
 from app.models.meeting import Meeting, TranscriptChunk
 from app.models.workspace import WorkspaceMembership
+from app.services.ai_deps import get_llm_service
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -47,23 +50,10 @@ async def rag_chat(
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ChatResponse:
     from app.core.config import get_settings
-    from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService
+    from app.services.embedding_deps import get_embedding_service
 
     settings = get_settings()
-
-    emb_service: MockEmbeddingService | OllamaEmbeddingService | OpenAIEmbeddingService
-
-    if settings.use_mock_ai or settings.embedding_provider == "mock":
-        emb_service = MockEmbeddingService(dimensions=settings.embedding_dimensions)
-    elif settings.embedding_provider == "ollama":
-        emb_service = OllamaEmbeddingService(
-            model=settings.embedding_model,
-            base_url=settings.llm_base_url or "http://localhost:11434",
-            dimensions=settings.embedding_dimensions,
-        )
-    else:
-        api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-        emb_service = OpenAIEmbeddingService(model=settings.embedding_model, api_key=api_key, dimensions=settings.embedding_dimensions)
+    emb_service = get_embedding_service(settings)
 
     query_embedding = await emb_service.embed_query(payload.question)
 
@@ -132,31 +122,7 @@ async def _llm_answer(settings: Any, question: str, context: str) -> str:
         f"Provide a concise, accurate answer with citations to specific transcript chunks."
     )
     try:
-        if settings.llm_provider == "ollama":
-            import httpx
-
-            async with httpx.AsyncClient(timeout=60) as client:
-                resp = await client.post(
-                    f"{settings.llm_base_url or 'http://localhost:11434'}/api/chat",
-                    json={"model": settings.llm_model, "messages": [{"role": "user", "content": prompt}], "stream": False},
-                )
-                resp.raise_for_status()
-                data: dict[str, Any] = resp.json()
-                return str(data["message"]["content"])
-        elif settings.llm_provider == "openai":
-            import httpx
-
-            api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
-            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-            async with httpx.AsyncClient(timeout=60) as client:
-                resp = await client.post(
-                    f"{settings.llm_base_url or 'https://api.openai.com/v1'}/chat/completions",
-                    headers=headers,
-                    json={"model": settings.llm_model, "messages": [{"role": "user", "content": prompt}]},
-                )
-                resp.raise_for_status()
-                data2: dict[str, Any] = resp.json()
-                return str(data2["choices"][0]["message"]["content"])
+        return await get_llm_service(settings).answer(prompt)
     except Exception:
-        pass
+        logger.warning("Ask AI could not get an answer from the LLM; returning transcript excerpts", exc_info=True)
     return f"Based on the meeting transcripts, here is what I found regarding '{question}':\n\n{context[:500]}"
