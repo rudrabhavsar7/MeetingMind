@@ -198,6 +198,27 @@ describe("meeting detail page", () => {
     }
   });
 
+  it.each([
+    [["SPEAKER_00", "SPEAKER_01"], ["Speaker 1", "Speaker 2"]],
+    [["SPEAKER_00", "SPEAKER_00"], []],
+  ])("labels transcript speakers only when there are several: %s", async (tags, badges) => {
+    const key = `get ${BASE}/transcript`;
+    const saved = responses[key];
+    const [segment] = (saved as { data: object[] }).data;
+    responses[key] = {
+      data: tags.map((speaker_label, i) => ({ ...segment, id: `s${i}`, speaker_label, text: `Line ${i}.` })),
+    };
+    try {
+      renderPage();
+
+      expect(await screen.findByText("Line 1.")).toBeInTheDocument();
+      expect(screen.queryAllByTitle("Click to rename speaker").map((badge) => badge.textContent)).toEqual(badges);
+      expect(screen.queryByText(/SPEAKER_/)).not.toBeInTheDocument();
+    } finally {
+      responses[key] = saved;
+    }
+  });
+
   it("says why a silent meeting failed", async () => {
     const key = `get ${BASE}`;
     const saved = responses[key];

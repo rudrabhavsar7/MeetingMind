@@ -38,7 +38,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, speakerTagLabel } from "@/lib/format";
 import { useMeeting, useTranscriptSegments, useActionItems, useDecisions, usePatchActionItem, useSummaryVersions, useMediaUrl, useRegenerateSummary, useDeleteMeeting, useRenameSpeaker } from "@/lib/queries/meetings";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePipelineEvents, type PipelineEvent } from "@/hooks/use-pipeline-events";
@@ -155,6 +155,9 @@ export default function MeetingDetailClient() {
   const displaySegments = segments ?? [];
   const displayActions = actionItems ?? [];
   const displayDecisions = decisions ?? [];
+  const severalSpeakers = new Set(displaySegments.map((s) => s.speaker_label)).size > 1;
+  // A name someone typed always shows; a bare tag shows only when it tells speakers apart.
+  const displayedSpeaker = (seg: TranscriptSegment) => seg.speaker_name ?? speakerTagLabel(seg.speaker_label, severalSpeakers);
 
   // Find the current (latest) summary version
   const currentSummary: SummaryVersion | undefined = summaryVersions?.find((v) => v.status === "current") ?? summaryVersions?.[0];
@@ -172,7 +175,7 @@ export default function MeetingDetailClient() {
 
   function startEditSpeaker(seg: TranscriptSegment) {
     setEditingSpeaker(seg.speaker_label);
-    setEditSpeakerName(seg.speaker_name ?? seg.speaker_label);
+    setEditSpeakerName(displayedSpeaker(seg) ?? "");
   }
 
   function cancelEditSpeaker() {
@@ -200,7 +203,7 @@ export default function MeetingDetailClient() {
     ? displaySegments.filter(
         (s) =>
           s.text.toLowerCase().includes(transcriptSearch.toLowerCase()) ||
-          (s.speaker_name ?? s.speaker_label)
+          (displayedSpeaker(s) ?? "")
             .toLowerCase()
             .includes(transcriptSearch.toLowerCase())
       )
@@ -464,7 +467,7 @@ export default function MeetingDetailClient() {
                           isActive ? "bg-primary/10 ring-1 ring-primary/30" : "hover:bg-muted/50"
                         )}
                         style={{ transform: `translateY(${virtualRow.start}px)` }}
-                        aria-label={`${seg.speaker_name ?? seg.speaker_label} at ${formatTime(seg.start_time)}`}
+                        aria-label={[displayedSpeaker(seg), "at", formatTime(seg.start_time)].filter(Boolean).join(" ")}
                       >
                         <div className="flex items-center gap-2 mb-1.5">
                           {editingSpeaker === seg.speaker_label ? (
@@ -498,14 +501,14 @@ export default function MeetingDetailClient() {
                                 <X className="h-3 w-3" />
                               </button>
                             </div>
-                          ) : (
+                          ) : displayedSpeaker(seg) === null ? null : (
                             <button
                               onClick={() => startEditSpeaker(seg)}
-                              className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold group/speaker hover:opacity-80 transition-opacity", speakerColor(seg.speaker_label))}
+                              className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold group/speaker hover:opacity-80 transition-opacity", speakerColor(displayedSpeaker(seg) ?? ""))}
                               title="Click to rename speaker"
                             >
                               <span className="inline-flex items-center gap-1">
-                                {seg.speaker_name ?? seg.speaker_label}
+                                {displayedSpeaker(seg)}
                                 <Pencil className="h-2.5 w-2.5 opacity-0 group-hover/speaker:opacity-100 transition-opacity" />
                               </span>
                             </button>
