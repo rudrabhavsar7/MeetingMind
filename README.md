@@ -62,7 +62,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for what is sent where, the limits and the sa
 
 ## Known limits
 
-- Deleting a meeting hides it; its transcript and recording stay in storage, and nothing expires recordings.
+- Recordings past the retention period are only deleted once you set `MEETINGMIND_PURGE_MODE=on`.
 - The extension is not in the Chrome Web Store; load it unpacked.
 - Only Google Meet is supported for live capture.
 - Names and project terms are often misheard ([#52](https://github.com/rudrabhavsar7/MeetingMind/issues/52)).

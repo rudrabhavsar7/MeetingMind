@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     seed_sample_meeting: bool = False
 
     # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
+    # The retention sweeper (hidden meetings, expired recordings). "dry-run" only logs what it would delete;
+    # see `python -m app.cli.purge_report` before turning it on.
+    purge_mode: Literal["dry-run", "on"] = "dry-run"
+    purge_interval_seconds: int = Field(default=3600, ge=10)
+
     demo_daily_meeting_limit: int = Field(default=0, ge=0)
     demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
 

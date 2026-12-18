@@ -16,6 +16,7 @@ TASK_MODULES = [
     "app.tasks.embedding",
     "app.tasks.retention",
     "app.tasks.sweeper",
+    "app.tasks.purge",
 ]
 
 DEFAULT_QUEUE = "default"
@@ -56,7 +57,12 @@ celery_app.conf.update(
             "task": "app.tasks.sweeper.sweep_pipeline",
             "schedule": settings.sweep_interval_seconds,
             "options": {"expires": settings.sweep_interval_seconds},  # a backlog of sweeps is useless
-        }
+        },
+        "purge-expired": {
+            "task": "app.tasks.purge.purge_expired",
+            "schedule": settings.purge_interval_seconds,
+            "options": {"expires": settings.purge_interval_seconds},
+        },
     },
     task_queues=[Queue(name) for name in ALL_QUEUES],
     task_routes={

@@ -134,7 +134,7 @@ export default function MeetingDetailClient() {
     userWorkspaceId
   );
   const { mutate: regenerate, isPending: isRegenerating } = useRegenerateSummary();
-  const { mutate: deleteMeeting, isPending: isDeleting } = useDeleteMeeting();
+  const { mutate: deleteMeeting, isPending: isDeleting, error: deleteError } = useDeleteMeeting();
   const { mutate: renameSpeaker, isPending: isRenaming } = useRenameSpeaker();
 
   // ── Pipeline Events ────────────────────────────────────────────────────────
@@ -359,10 +359,16 @@ export default function MeetingDetailClient() {
                       <DialogTitle>Delete Meeting</DialogTitle>
                       <DialogDescription>
                         Are you sure you want to delete &ldquo;{meeting.title}&rdquo;?
-                        This action cannot be undone. All transcript data, summaries,
-                        and action items will be permanently removed.
+                        This permanently removes its transcript, summaries, action items,
+                        decisions, search index and recording. It cannot be undone.
                       </DialogDescription>
                     </DialogHeader>
+                    {deleteError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {(deleteError as { response?: { data?: { detail?: string } } }).response?.data?.detail ??
+                          "The meeting could not be deleted. Please try again."}
+                      </p>
+                    )}
                     <DialogFooter>
                       <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
                         Cancel

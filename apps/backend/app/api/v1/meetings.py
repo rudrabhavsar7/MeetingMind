@@ -44,11 +44,13 @@ from app.schemas.meeting import (
     StreamTokenRefreshRequest,
     StreamTokenRefreshResponse,
 )
+from app.services import purge
 from app.services.live_audio import FrameError, LiveAudioWriter, assembled_key, import_prefix, parse_frame
 from app.services.meeting import MeetingService, SqlAlchemyMeetingRepository
 from app.services.processing import awaiting_queue, queue_processing, request_processing
 from app.services.storage import StorageError, StorageService
 from app.services.stream_tokens import StreamTokenService, get_stream_token_service
+from app.tasks.purge import purge_leftovers
 
 logger = logging.getLogger(__name__)
 
@@ -134,17 +136,44 @@ async def get_meeting_detail(
     )
 
 
-@router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Soft-delete a meeting")
+@router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Permanently delete a meeting")
 async def delete_meeting(
+    request: Request,
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
     membership: Annotated[WorkspaceMembership, Depends(require_admin)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> Response:
-    deleted = await meeting_service.soft_delete_meeting(meeting_id, workspace_id)
-    if not deleted:
+    """Removes the meeting's rows, embeddings and stored audio. There is no undo."""
+    meeting = await meeting_service.get_meeting_detail(meeting_id, workspace_id)
+    if not meeting:
         raise HTTPException(status_code=404, detail="Meeting not found")
+    # A live stream writes audio for as long as it runs, which would outlive the delete.
+    if meeting.status in (MeetingStatus.RECORDING, MeetingStatus.PAUSED) and meeting.source_type != MeetingSourceType.RECORDING_IMPORT:
+        raise HTTPException(status_code=409, detail="This meeting is still recording. Stop the capture, then delete it.")
+
+    try:
+        await purge.delete_meeting(
+            session,
+            storage_service,
+            meeting,
+            actor_user_id=membership.user_id,
+            request_id=request.headers.get("x-request-id") or str(uuid.uuid4()),
+        )
+    except StorageError as exc:
+        raise HTTPException(status_code=503, detail="Storage is unavailable; nothing was deleted. Try again.") from exc
+    await asyncio.to_thread(_queue_leftover_purge, meeting_id, workspace_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _queue_leftover_purge(meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    """Look again once any task still running for the meeting must have finished."""
+    try:
+        purge_leftovers.apply_async((str(meeting_id), str(workspace_id)), countdown=get_settings().task_time_limit_seconds, retry=False)
+    except Exception:
+        logger.warning("Could not queue the second storage check for deleted meeting %s", meeting_id, exc_info=True)
 
 
 @router.get("/{meeting_id}/media-url", summary="Get media download URL for a meeting")
