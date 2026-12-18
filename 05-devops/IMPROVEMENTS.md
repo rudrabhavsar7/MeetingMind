@@ -246,6 +246,23 @@ restarted or was OOM killed.
 **Disk.** `ollama/ollama:0.5.4` is 4,915,688,464 B (4.92 GB), more than all the other demo images together,
 and the demo uses it only for embeddings.
 
+## Public demo through a Cloudflare quick tunnel (2026-12-18)
+
+`make demo-up` on the laptop, then every request below sent to the public `trycloudflare.com` address. One run
+each, with the 208 s scripted meeting.
+
+| Step | Command or action | Result |
+|---|---|---|
+| Live capture as admin | `e2e_live_capture.py --base <public URL>` (real-time stream over `wss`) | `/end` to completed 14.4 s, 4 decisions, 4 action items |
+| MP3 import as admin | upload of 2,502,784 B through the presigned URL | completed 19 s after `import-complete`, 4 decisions, 4 action items |
+| Playback as viewer | `Range: bytes=0-4095` on each `media-url` | 206 for the captured and the imported recording |
+
+Memory with the tunnel, one `docker stats --no-stream` after those runs: all containers together about
+1.54 GiB, of which `cloudflared` 32 MiB. Its image is 99,350,703 B.
+
+Found on the way: an imported recording never had playback (`media-url` only looked for live audio). Fixed.
+
+
 ## Local AI baseline on a scripted meeting (2026-12-17)
 
 The reference for comparing hosted providers. Audio: [meeting-script.md](../06-testing/meeting-script.md),

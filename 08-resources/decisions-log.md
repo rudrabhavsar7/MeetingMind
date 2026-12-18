@@ -282,3 +282,18 @@ This document records all significant architectural decisions made during the de
   * *Positive:* Solo users' speech is included in transcription while the meeting remains audible locally.
   * *Positive:* Keeping the microphone isolated from the audio destination prevents feedback.
   * *Negative:* Capture requires explicit microphone permission in addition to tab access; denial requires the user to grant permission and retry.
+
+---
+
+## ADR 018: Opt-In Public Demo through Cloudflare Tunnel with Hosted AI
+
+* **Date:** 2026-12-18
+* **Status:** Accepted
+* **Owner:** Engineering and DevOps
+* **Context:** The project needs a free public demo without a server or a credit card. ADR 013 keeps the normative deployment operator-controlled with local AI, and allows external services only as explicit opt-ins.
+* **Decision:** `docker-compose.demo.yml` with `make demo-up` runs the demo on the operator's machine, with speech-to-text and the LLM on Groq, embeddings local, and a Cloudflare Tunnel that can reach only nginx. It is a separate Compose project with its own data. Visitors share a read-only viewer account; rate limits and daily caps apply. A banner states that audio is sent to Groq.
+* **Consequences:**
+  * *Positive:* A public HTTPS link at no cost, without opening a port on the operator's network.
+  * *Positive:* The default deployment is unchanged.
+  * *Negative:* Demo audio and transcripts leave the machine (Groq), and traffic passes through Cloudflare. Only synthetic or public recordings belong in the demo.
+  * *Negative:* A quick tunnel's address changes on each start and has no uptime promise; the demo is up only while the laptop is.

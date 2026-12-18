@@ -276,6 +276,8 @@ These points are resolved product/architecture direction and should guide future
 
 Future implementation should follow these decisions unless a newer ADR or user decision changes them.
 
+- Public demo (ADR 018, 2026-12-18): opt-in `make demo-up` (`docker-compose.demo.yml`, `DEPLOYMENT.md`) runs a separate Compose project with Groq speech-to-text and LLM behind a Cloudflare quick tunnel, with a read-only viewer account. Default deployment and local AI are unchanged.
+
 ## Current Repository State Observed
 
 Root is mostly markdown documentation plus the initial backend scaffold. Key folders:
