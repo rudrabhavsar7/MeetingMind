@@ -162,6 +162,8 @@ For real-time meeting processing:
 
 ## 7. Rate Limiting
 * General API: 100 req/min per IP.
+* Sign-in: 5 failed attempts per 15 minutes per account and per IP, then `429` with `Retry-After`
+  (`app/api/login_limit.py`). Successful sign-ins are not counted. nginx limits the request rate on top.
 * LLM Endpoints (`/ai/chat`): 10 req/min per user (LLM calls are expensive).
 * Implemented using FastAPI middleware (e.g., `slowapi`).
 

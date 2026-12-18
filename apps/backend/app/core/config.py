@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     seed_sample_meeting: bool = False
 
     # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
+    # Failed sign-ins allowed per account and per address in the window (0 turns the limit off).
+    login_attempt_limit: int = Field(default=5, ge=0)
+    login_attempt_window_seconds: int = Field(default=900, ge=1)
+
     demo_daily_meeting_limit: int = Field(default=0, ge=0)
     demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
 
