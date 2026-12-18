@@ -67,3 +67,18 @@ def test_silent_pieces_and_a_single_piece() -> None:
     assert text(merge([Span(1, 2, "hello there")])) == "hello there"
     assert text(merge([Span(1, 2, "hello")], [], [Span(205, 206, "again")])) == "hello again"
     assert merge([], []) == []
+
+
+def test_a_segment_left_without_length_joins_its_neighbour() -> None:
+    # The second segment lies inside the first, so clamping it to the first's end leaves no time.
+    merged = merge_pieces([[Span(0.0, 5.0, "all in favour"), Span(4.0, 5.0, "saying aye."), Span(6.0, 7.0, "carried")]], [], 5.0)
+
+    assert [(s.start, s.end, s.text) for s in merged] == [(0.0, 5.0, "all in favour saying aye."), (6.0, 7.0, "carried")]
+
+
+def test_an_instant_first_segment_is_not_lost() -> None:
+    merged = merge_pieces([[Span(1.0, 1.0, "um"), Span(2.0, 3.0, "hello")]], [], 5.0)
+    only = merge_pieces([[Span(1.0, 1.0, "um")]], [], 5.0)
+
+    assert [(s.start, s.end, s.text) for s in merged] == [(2.0, 3.0, "um hello")]
+    assert only[0].text == "um" and only[0].end > only[0].start

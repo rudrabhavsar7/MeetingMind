@@ -71,7 +71,7 @@ def _join(earlier: list[_Word], later: list[_Word], cut: float, overlap: float) 
 def merge_pieces(pieces: list[list[Span]], cuts: list[float], overlap: float) -> list[Span]:
     """One transcript from ``pieces``; ``cuts[i]`` is where ``pieces[i + 1]`` takes over from ``pieces[i]``.
 
-    The result is in time order and its segments do not overlap.
+    The result is in time order, its segments do not overlap and each one ends after it starts.
     """
     words: list[_Word] = []
     for index, spans in enumerate(pieces):
@@ -80,9 +80,22 @@ def merge_pieces(pieces: list[list[Span]], cuts: list[float], overlap: float) ->
 
     merged: list[Span] = []
     previous_end = 0.0
+    carried = ""  # words with no time of their own, waiting for a segment to join
     for _, group in groupby(words, key=lambda word: word.segment):
         run = list(group)
-        start = max(run[0].start, previous_end)
-        previous_end = max(run[-1].end, start)
-        merged.append(Span(round(start, 3), round(previous_end, 3), " ".join(word.text for word in run)))
+        start = round(max(run[0].start, previous_end), 3)
+        end = round(run[-1].end, 3)
+        text = " ".join(word.text for word in run)
+        # Providers return instant segments, and clamping to the previous end can create one. The database
+        # requires a length, so the words join a neighbour instead.
+        if end <= start:
+            if merged:
+                merged[-1] = Span(merged[-1].start, merged[-1].end, f"{merged[-1].text} {text}")
+            else:
+                carried = f"{carried} {text}".strip()
+            continue
+        merged.append(Span(start, end, f"{carried} {text}".strip()))
+        carried, previous_end = "", end
+    if carried:  # nothing in the whole recording had a length
+        merged.append(Span(previous_end, previous_end + 0.01, carried))
     return merged
