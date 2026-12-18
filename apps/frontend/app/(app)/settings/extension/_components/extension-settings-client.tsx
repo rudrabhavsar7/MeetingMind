@@ -9,13 +9,15 @@ import {
   Info,
   Building2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useWorkspaceDetail } from "@/lib/queries/workspace";
 import { useAuthStore } from "@/stores/auth-store";
 
 type ConnectionStatus = "connected" | "disconnected" | "pending";
+
+const INSTALL_GUIDE_URL = "https://github.com/rudrabhavsar7/MeetingMind/blob/main/apps/extension/README.md";
 
 export default function ExtensionSettingsClient() {
   const { user } = useAuthStore();
@@ -80,18 +82,26 @@ export default function ExtensionSettingsClient() {
                 <ol className="space-y-2 text-sm text-muted-foreground list-none">
                   <li className="flex gap-2.5">
                     <span className="flex-shrink-0 flex h-5 w-5 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">1</span>
-                    <span>Install the MeetingMind Chrome Extension from the Chrome Web Store.</span>
+                    <span>
+                      The extension is not in the Chrome Web Store yet. Build it from the source code and load it
+                      unpacked (developer mode in <code>chrome://extensions</code>).
+                    </span>
                   </li>
                   <li className="flex gap-2.5">
                     <span className="flex-shrink-0 flex h-5 w-5 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">2</span>
-                    <span>Click the extension icon in Chrome and sign in with your MeetingMind account.</span>
+                    <span>Open the extension, set this server&apos;s address in its settings, and choose Connect to MeetingMind.</span>
                   </li>
                 </ol>
               </div>
-              <Button className="gap-2 w-full sm:w-auto">
+              <a
+                href={INSTALL_GUIDE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(buttonVariants(), "gap-2 w-full sm:w-auto")}
+              >
                 <ExternalLink className="h-4 w-4" />
-                Install Chrome Extension
-              </Button>
+                Installation instructions
+              </a>
             </div>
           )}
         </CardContent>
