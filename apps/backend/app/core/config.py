@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     purge_mode: Literal["dry-run", "on"] = "dry-run"
     purge_interval_seconds: int = Field(default=3600, ge=10)
 
+    # A capture stopped within this many seconds is thrown away instead of becoming a failed meeting (0: keep all).
+    min_capture_seconds: int = Field(default=5, ge=0)
+
     demo_daily_meeting_limit: int = Field(default=0, ge=0)
     demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
 

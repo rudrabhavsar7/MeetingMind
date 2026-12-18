@@ -459,6 +459,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const storage = await trustedStorage.get(['activeCapture', 'apiBaseUrl']);
       const activeCapture = storage.activeCapture as { workspaceId?: string; meetingId?: string; extensionSessionToken?: string } | undefined;
       const stop = await sendOffscreen<{ endedAt?: string }>('STOP_STREAM');
+      let discarded = false;
       if (activeCapture?.workspaceId && activeCapture.meetingId && activeCapture.extensionSessionToken) {
         const apiBaseUrl = storage.apiBaseUrl || 'http://localhost:8000/api/v1';
         const response = await fetch(`${apiBaseUrl}/workspaces/${activeCapture.workspaceId}/meetings/${activeCapture.meetingId}/end`, {
@@ -466,15 +467,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           headers: { Authorization: `Bearer ${activeCapture.extensionSessionToken}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ ended_at: stop?.endedAt ?? new Date().toISOString(), reason: 'user_stopped' }),
         });
-        if (!response.ok) {
+        // 404: the meeting is already gone (discarded by an earlier Stop, or deleted). Nothing left to finish.
+        if (!response.ok && response.status !== 404) {
           sendResponse({ status: 'error', error: 'Meeting could not be finalized. Retry Stop to finish safely.' });
           return;
         }
+        discarded = response.ok && (await response.json().catch(() => null))?.data?.status === 'discarded';
       }
       await trustedStorage.remove('activeCapture');
       currentMeetingId = '';
       currentWorkspaceId = '';
-      sendResponse({ status: 'stopped' });
+      sendResponse({ status: 'stopped', discarded });
     })().catch((err: unknown) => sendResponse({ status: 'error', error: err instanceof Error ? err.message : String(err) }));
     return true;
   }

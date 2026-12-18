@@ -521,15 +521,30 @@ async def end_meeting(
     payload: EndMeetingRequest,
     membership: Annotated[WorkspaceMembership, Depends(require_contributor_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
+    storage_service: Annotated[StorageService, Depends(get_storage_service)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> EndMeetingEnvelope:
-    """Finalize a live meeting and queue processing. Idempotent: a repeat call queues nothing."""
+    """Finalize a live meeting and queue processing. Idempotent: a repeat call queues nothing.
+
+    A capture too short to hold anything is deleted and answered with status "discarded".
+    """
     meeting = await meeting_service.get_meeting(meeting_id)
     if not meeting or meeting.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="Meeting not found")
 
     queued_task_id: str | None = None
     if meeting.status in (MeetingStatus.RECORDING, MeetingStatus.PAUSED):
-        meeting.ended_at = payload.ended_at or datetime.now(UTC)
+        ended_at = payload.ended_at or datetime.now(UTC)
+        if purge.is_too_short(meeting, ended_at, settings.min_capture_seconds):
+            try:
+                await purge.delete_meeting(session, storage_service, meeting, actor_user_id=membership.user_id, request_id="short-capture")
+            except StorageError as exc:
+                raise HTTPException(status_code=503, detail="Storage is unavailable. Try Stop again.") from exc
+            # The stream may still be flushing its last part.
+            await asyncio.to_thread(_queue_leftover_purge, meeting_id, workspace_id)
+            return EndMeetingEnvelope(data=EndMeetingResponse(meeting_id=meeting_id, status="discarded", ended_at=ended_at))
+        meeting.ended_at = ended_at
         meeting.status = MeetingStatus.TRANSCRIBING
         # Saved before queueing: if the broker is down, the sweeper queues it later.
         request_processing(meeting)

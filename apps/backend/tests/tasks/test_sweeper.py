@@ -100,7 +100,7 @@ def test_stalled_processing_is_restarted_a_limited_number_of_times(db: Database,
 
 
 def test_an_idle_recording_is_ended_and_processed(db: Database, broker: Broker, audio: dict[str, datetime]) -> None:
-    idle = db.add_meeting(status=MeetingStatus.RECORDING)
+    idle = db.add_meeting(status=MeetingStatus.RECORDING, created_at=LONG_AGO - timedelta(minutes=10))
     live = db.add_meeting(status=MeetingStatus.RECORDING)
     silent = db.add_meeting(status=MeetingStatus.RECORDING, created_at=LONG_AGO)
     audio[str(idle.id)] = LONG_AGO
