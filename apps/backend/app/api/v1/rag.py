@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
@@ -79,8 +80,9 @@ async def rag_chat(
 
     context_parts = []
     citations = []
-    for chunk, title, started_at, score in top_chunks:
-        context_parts.append(f"[chunk {chunk.id}] {chunk.text}")
+    for number, (chunk, title, started_at, score) in enumerate(top_chunks, start=1):
+        # The number is what the console shows beside each source, so the answer can point to it.
+        context_parts.append(f"[{number}] {chunk.text}")
         citations.append(
             CitationResponse(
                 meeting_id=str(chunk.meeting_id),
@@ -100,8 +102,36 @@ async def rag_chat(
         answer = f"Based on the meeting transcripts, here is what I found regarding '{payload.question}':\n\n{context[:500]}"
     else:
         answer = await _llm_answer(settings, payload.question, context)
+    answer = tidy_citations(answer, [citation.chunk_id for citation in citations])
 
     return ChatResponse(answer=answer, citations=citations)
+
+
+# Models write identifiers back with typographic hyphens (U+2010 to U+2015, U+2212) as often as with ASCII ones.
+_HYPHEN = r"[-\u2010-\u2015\u2212]"
+_UUID = rf"[0-9a-fA-F]{{8}}(?:{_HYPHEN}[0-9a-fA-F]{{4}}){{3}}{_HYPHEN}[0-9a-fA-F]{{12}}"
+_REFERENCE = rf"(?:chunks?(?:\s+id)?[\s:#]*)?{_UUID}"
+_BRACKETED = re.compile(rf"[\[\u3010]\s*{_REFERENCE}(?:\s*[,;]\s*{_REFERENCE})*\s*[\]\u3011]", re.IGNORECASE)
+_BARE = re.compile(_REFERENCE, re.IGNORECASE)
+_LENTICULAR = re.compile(r"\u3010\s*(\d{1,2})[^\u3011]*\u3011")  # gpt-oss's own citation style
+
+
+def tidy_citations(answer: str, chunk_ids: list[str]) -> str:
+    """Replace internal chunk ids in an answer with the numbers of the sources shown under it."""
+    numbers = {chunk_id.lower(): number for number, chunk_id in enumerate(chunk_ids, start=1)}
+
+    def marker(match: re.Match[str]) -> str:
+        found = (re.sub(_HYPHEN, "-", value).lower() for value in re.findall(_UUID, match.group()))
+        return "".join(f"[{numbers[value]}]" for value in found if value in numbers)
+
+    answer = _LENTICULAR.sub(r"[\1]", answer)
+    answer, bracketed = _BRACKETED.subn(marker, answer)
+    answer, bare = _BARE.subn(marker, answer)
+    if bracketed or bare:
+        answer = re.sub(r"\(\s*\)", "", answer)  # "()" left by an id that matches no source
+        answer = re.sub(r"(?<=\S)[ \t]{2,}", " ", answer)
+        answer = re.sub(r"[ \t]+(?=[.,;:])", "", answer)
+    return answer
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -120,7 +150,8 @@ async def _llm_answer(settings: Any, question: str, context: str) -> str:
         f"You are a helpful meeting assistant. Answer the question based on the following meeting transcript context.\n\n"
         f"Context:\n{context}\n\n"
         f"Question: {question}\n\n"
-        f"Provide a concise, accurate answer with citations to specific transcript chunks."
+        f"Answer concisely and accurately. Cite the excerpts you used by their number in square brackets, such as [1]. "
+        f"Do not write any other identifier."
     )
     if settings.llm_provider == "openai" and settings.llm_chat_model:
         settings = settings.model_copy(update={"llm_model": settings.llm_chat_model})
