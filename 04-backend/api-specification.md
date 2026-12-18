@@ -71,6 +71,10 @@ v1 exposes one default workspace per deployment while retaining workspace-scoped
 * `GET /workspaces` -> Return the user's active workspace; at most one item in v1.
 * `GET /workspaces/{id}`
 * `PATCH /workspaces/{id}`
+  * **Experimental, off by default:** `settings.stt_glossary`, a list of up to 30 names or terms given to
+    speech-to-text as a prompt for new recordings (admins only). It can also add sentences to a transcript, so
+    check the results. With a hosted speech-to-text provider the terms are sent to it with the audio.
+    `settings` is replaced as a whole, so send the other settings along.
 * `GET /workspaces/{id}/members`
 * `POST /workspaces/{id}/invitations`
 * `DELETE /workspaces/{id}/invitations/{invitation_id}`

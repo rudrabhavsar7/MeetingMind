@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import WorkspaceRole
+from app.services.glossary import SETTING, clean_terms
 
 
 class WorkspaceSettingsUpdate(BaseModel):
@@ -19,6 +20,13 @@ class WorkspaceUpdate(BaseModel):
     raw_audio_retention_days: int | None = Field(default=None, ge=1)
     settings: dict[str, Any] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("settings")
+    @classmethod
+    def check_glossary(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None and SETTING in value:
+            return value | {SETTING: clean_terms(value[SETTING])}
+        return value
 
 
 class WorkspaceDetails(BaseModel):
