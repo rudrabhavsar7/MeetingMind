@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
+    # Failed sign-ins allowed per account and per address in the window (0 turns the limit off).
+    login_attempt_limit: int = Field(default=5, ge=0)
+    login_attempt_window_seconds: int = Field(default=900, ge=1)
     refresh_cookie_name: str = "refresh_token"
     frontend_url: str = "http://localhost:3000"
     password_reset_notifier: Literal["disabled", "smtp"] = "disabled"
@@ -74,10 +77,6 @@ class Settings(BaseSettings):
     seed_sample_meeting: bool = False
 
     # Demo deployments on a free provider tier: most meetings accepted per UTC day (0 = no limit).
-    # Failed sign-ins allowed per account and per address in the window (0 turns the limit off).
-    login_attempt_limit: int = Field(default=5, ge=0)
-    login_attempt_window_seconds: int = Field(default=900, ge=1)
-
     demo_daily_meeting_limit: int = Field(default=0, ge=0)
     demo_daily_question_limit: int = Field(default=0, ge=0)  # Ask AI, per UTC day
 
