@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
-      <div className="flex h-screen overflow-hidden bg-background">
+      <div className="flex h-[calc(100dvh-var(--notice-height,0px))] overflow-hidden bg-background">
         <AppSidebar />
         <main
           id="main-content"

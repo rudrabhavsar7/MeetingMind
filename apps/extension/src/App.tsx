@@ -32,10 +32,21 @@ export default function App() {
   const [audioLevel, setAudioLevel] = useState(0);
   const [lastMeetingId, setLastMeetingId] = useState<string | null>(null);
   const [apiBaseUrl, setApiBaseUrl] = useState('http://localhost:8000/api/v1');
+  const [serverNotice, setServerNotice] = useState('');
   const [apiBaseDraft, setApiBaseDraft] = useState('http://localhost:8000/api/v1');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [presenceSession, setPresenceSession] = useState<ExtensionPresenceSession | null>(null);
+
+  // A server may carry a notice (e.g. a public demo sends audio to an external provider). Show it before capture.
+  useEffect(() => {
+    let current = true;
+    fetch(`${apiBaseUrl.replace(/\/+$/, '')}/health/notice`)
+      .then((response) => (response.ok ? response.json() : { notice: '' }))
+      .then((body: { notice: string }) => { if (current) setServerNotice(body.notice); })
+      .catch(() => { if (current) setServerNotice(''); });
+    return () => { current = false; };
+  }, [apiBaseUrl]);
 
   useEffect(() => {
     if (!chrome.runtime) return;
@@ -311,6 +322,10 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {serverNotice && (
+        <p role="status" className="border-b border-border bg-muted px-4 py-2 text-center text-xs font-medium">{serverNotice}</p>
+      )}
 
       <main className="flex-1 flex flex-col p-4 overflow-y-auto">
         {settingsOpen && (

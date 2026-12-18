@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Providers } from "@/components/providers";
+import { DemoBanner } from "@/components/demo-banner";
 
 export const metadata: Metadata = {
   title: {
@@ -27,6 +28,7 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
+        <DemoBanner />
         <Providers>{children}</Providers>
       </body>
     </html>
