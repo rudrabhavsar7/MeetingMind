@@ -16,14 +16,15 @@ import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.db.session import AsyncSessionLocal
 from app.models.ai import SummaryVersion
+from app.models.auth import RefreshToken
 from app.models.enums import (
     ActionItemStatus,
     MeetingSourceApp,
@@ -32,8 +33,10 @@ from app.models.enums import (
     OutputOrigin,
     SummaryKind,
     SummaryStatus,
+    WorkspaceRole,
 )
 from app.models.meeting import ActionItem, Decision, Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
+from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMembership
 from app.services.auth import BootstrapClosedError, SqlAlchemyAuthRepository
 from app.services.embedding import chunk_transcript
@@ -43,6 +46,8 @@ logger = logging.getLogger("meetingmind.seed")
 
 SAMPLE_TITLE = "Sample: Sprint planning"
 MIN_PASSWORD_LENGTH = 12
+# Demo playback needs the recordings kept; a workspace without a retention period deletes them.
+DEMO_RETENTION_DAYS = 30
 
 # (speaker, text). Each line is spoken in roughly 12 s slots.
 SAMPLE_TRANSCRIPT: list[tuple[str, str]] = [
@@ -95,6 +100,47 @@ async def _first_owner(workspace_hint: uuid.UUID | None) -> tuple[uuid.UUID, uui
             stmt = stmt.where(WorkspaceMembership.workspace_id == workspace_hint)
         membership = (await session.execute(stmt.limit(1))).scalar_one_or_none()
         return (membership.user_id, membership.workspace_id) if membership else None
+
+
+async def _seed_demo_viewer(settings: Settings, workspace_id: uuid.UUID) -> None:
+    """Keep recordings in the demo workspace and give it a read-only account with the configured password.
+
+    Running again with a different password changes it and signs out everyone using the old one.
+    """
+    email = settings.demo_viewer_email.strip().lower()
+    password = settings.demo_viewer_password.get_secret_value() if settings.demo_viewer_password else ""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise SystemExit(f"MEETINGMIND_DEMO_VIEWER_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters")
+    if email == (settings.seed_admin_email or "").strip().lower():
+        raise SystemExit("MEETINGMIND_DEMO_VIEWER_EMAIL must differ from the admin's email")
+
+    async with AsyncSessionLocal() as session:
+        workspace = (await session.execute(select(Workspace).where(Workspace.id == workspace_id))).scalar_one()
+        if workspace.raw_audio_retention_days is None:
+            workspace.raw_audio_retention_days = DEMO_RETENTION_DAYS
+
+        user = (await session.execute(select(User).where(User.email == email))).scalar_one_or_none()
+        if user is None:
+            user = User(email=email, full_name="Demo viewer", password_hash=hash_password(password))
+            session.add(user)
+            await session.flush()
+            logger.info("Created the read-only demo viewer")
+        elif user.password_hash is None or not verify_password(password, user.password_hash):
+            user.password_hash = hash_password(password)
+            await session.execute(
+                update(RefreshToken)
+                .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=datetime.now(UTC))
+            )
+            logger.info("Changed the demo viewer's password and ended its sessions")
+
+        stmt = select(WorkspaceMembership).where(WorkspaceMembership.user_id == user.id, WorkspaceMembership.workspace_id == workspace_id)
+        membership = (await session.execute(stmt)).scalar_one_or_none()
+        if membership is None:
+            session.add(WorkspaceMembership(user_id=user.id, workspace_id=workspace_id, role=WorkspaceRole.VIEWER))
+        else:
+            membership.role = WorkspaceRole.VIEWER
+        await session.commit()
 
 
 async def _seed_sample_meeting(settings: Settings, user_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
@@ -239,6 +285,11 @@ async def _add_embeddings(
 async def run(settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     created = await _bootstrap_owner(settings)
+    if settings.demo_viewer_email:
+        owner = await _first_owner(created[1] if created else None)
+        if owner is None:
+            raise SystemExit("Demo mode needs MEETINGMIND_SEED_ADMIN_EMAIL and MEETINGMIND_SEED_ADMIN_PASSWORD")
+        await _seed_demo_viewer(settings, owner[1])
     if settings.seed_sample_meeting:
         target = await _first_owner(created[1] if created else None)
         if target is None:

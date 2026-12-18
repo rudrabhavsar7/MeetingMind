@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
 from app.api.extension_auth import require_member_or_extension
+from app.core.config import Settings
 from app.services.auth import InvalidAccessTokenError
 
 WS, OTHER_WS, USER = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -43,7 +44,8 @@ def creds(token: str = "tok") -> HTTPAuthorizationCredentials:
 
 
 async def call(db: AsyncMock, service: AsyncMock, workspace_id: uuid.UUID = WS, credentials: Any = None) -> Any:
-    return await require_member_or_extension(workspace_id, credentials or creds(), service, db)
+    request = MagicMock(method="POST")
+    return await require_member_or_extension(workspace_id, credentials or creds(), service, db, request, Settings())
 
 
 async def test_valid_extension_token_returns_membership() -> None:
@@ -91,5 +93,5 @@ async def test_regular_access_token_still_works() -> None:
 
 async def test_missing_bearer_token_is_401() -> None:
     with pytest.raises(HTTPException) as exc:
-        await require_member_or_extension(WS, None, auth_service(), AsyncMock())
+        await require_member_or_extension(WS, None, auth_service(), AsyncMock(), MagicMock(), Settings())
     assert exc.value.status_code == 401

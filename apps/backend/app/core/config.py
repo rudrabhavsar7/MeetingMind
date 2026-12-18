@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     # Optional public origin used to build wss:// stream URLs (e.g. https://demo.example.com);
     # when unset the URL is derived from the request's Host / X-Forwarded-* headers.
     public_base_url: str | None = None
+    # Public demo (docker-compose.demo.yml). All empty by default.
+    # Shown as a banner on every page, e.g. that audio leaves the machine.
+    demo_notice: str = ""
+    # A shared account that can read and ask questions but change nothing.
+    demo_viewer_email: str = ""
+    demo_viewer_password: SecretStr | None = None
 
     # Real local AI by default (faster-whisper + Ollama). The mock providers exist for tests only.
     use_mock_ai: bool = False
