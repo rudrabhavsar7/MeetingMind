@@ -93,7 +93,7 @@ ci: lint typecheck test build ## Run the full CI check suite locally
 # ===========================================================================
 # Docker Compose
 # ===========================================================================
-.PHONY: demo-up demo-down demo-rotate-password env up up-prod up-gpu down destroy ps logs migrate seed docker-build
+.PHONY: demo-up demo-seed demo-down demo-rotate-password env up up-prod up-gpu down destroy ps logs migrate seed docker-build
 
 env: ## Create .env with generated secrets (never overwrites an existing one)
 	@./scripts/init-env.sh
@@ -114,6 +114,9 @@ up-gpu: .env ## Build the backend with CUDA PyTorch and run Whisper on the GPU
 
 demo-up: ## Public demo: slim images, Groq, Cloudflare Tunnel; prints the URL (see DEPLOYMENT.md)
 	@./scripts/demo.sh up
+
+demo-seed: ## Add real meetings from public-domain audio to the running demo
+	@./scripts/demo.sh seed
 
 demo-down: ## Stop the demo (its data is kept)
 	@./scripts/demo.sh down

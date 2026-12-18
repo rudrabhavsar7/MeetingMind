@@ -45,6 +45,16 @@ The demo is its own Compose project (`meetingmind-demo`) with its own data, so i
 `make up` stack and never shows that stack's meetings. It also listens on `http://localhost:8088`
 (`MEETINGMIND_DEMO_HTTP_PORT`), on loopback only.
 
+### Sample meetings
+
+```bash
+make demo-seed    # with the demo running
+```
+
+Downloads two US government committee recordings, imports them and lets the pipeline produce the
+transcripts, summaries, decisions and action items. Sources: [06-testing/demo-content.md](06-testing/demo-content.md).
+It counts against the daily meeting limit and Groq's quota. Safe to run again.
+
 ### The Chrome extension
 
 In the side panel's server settings enter `<public address>/api/v1`, allow the permission Chrome asks
