@@ -69,26 +69,44 @@ demo() { docker compose -p meetingmind-demo "$@"; }
 | Start, or repair after a restart | `make demo-up` (safe to repeat) |
 | Stop | `make demo-down` |
 | New viewer password (signs the old sessions out) | `make demo-rotate-password` |
-| Current address | `grep ^MEETINGMIND_PUBLIC_URL= .env.demo` |
+| Current address, checked | `make demo-url` |
 | Logs | `demo logs -f api worker nginx cloudflared` |
 
 A viewer who is already signed in keeps access for up to 15 minutes after a rotation (the life of an
 access token). To cut everyone off at once, `make demo-down`.
 
-### The address stopped working
+### Troubleshooting the public address
 
-A quick tunnel gets a **new** address whenever `cloudflared` restarts (reboot, Docker restart, crash), and
-the API still holds the old one.
+`make demo-up` prints an address only after cloudflared has registered a connection for it, 1.1.1.1
+resolves it and an HTTPS request through it gets 200 from nginx. It recreates a quick tunnel that fails
+those checks (3 attempts of 2 minutes). `make demo-url` repeats the checks on the running tunnel.
 
-1. `make demo-up`: it reads the newest address, stores it and restarts the API and worker.
-2. Send the new address to viewers and set it again in the extension.
+**Check a name without involving your own DNS** (`"Status":0` with an `Answer`: it exists; `"Status":3`:
+no such name):
 
-If it still fails:
+```bash
+curl -s -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=<name>.trycloudflare.com&type=A'
+```
+
+**It exists at 1.1.1.1, but your browser or `curl` cannot resolve it.** Your router or ISP looked the name
+up before it was published and cached "no such name" (NXDOMAIN). Waiting clears it, but can take long.
+Faster: turn on secure DNS in the browser (Chrome: Settings → Privacy and security → Security → Use secure
+DNS → Cloudflare), or set the machine's DNS server to `1.1.1.1`. Viewers may need the same. Do not open a
+new address until `make demo-up` has printed it.
+
+**Cloudflare error 1033.** The address is stale: cloudflared has restarted (reboot, Docker restart, crash,
+`make demo-up` after a failed check) and each run of a quick tunnel gets a new address. Docker restarts it
+by itself (`restart: unless-stopped`), so the demo stays reachable, but the API still holds the old one.
+
+1. `make demo-url`: the current address.
+2. `make demo-up`: stores it and restarts the API and worker.
+3. Send it to viewers and set it again in the extension.
+
+**Other symptoms**
 
 | Symptom | Check |
 |---|---|
-| Name does not resolve | New names take up to a minute. Try another network or `dig +short <name> @1.1.1.1`. |
-| Cloudflare error 1033 or 530 | `demo logs cloudflared`: it is not connected. Some networks block it; try a phone hotspot. |
+| `make demo-up` gives up, "seems to be failing" | `demo logs cloudflared`. Cloudflare's quick tunnel service, or the network's route to it: try later or a phone hotspot. |
 | 502 | `demo ps`: a service is unhealthy. `demo logs <service>`. |
 | 429 "Too many requests" | The per-visitor limit. Wait a minute. |
 | "Demo limit reached" | The daily cap. It resets at 00:00 UTC. |

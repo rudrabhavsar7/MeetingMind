@@ -64,7 +64,7 @@ services:
     image: cloudflare/cloudflared:2026.12.2
     command: ${MEETINGMIND_DEMO_TUNNEL_COMMAND:-tunnel --no-autoupdate --url http://nginx:80}
     environment:
-      TUNNEL_TOKEN: ${MEETINGMIND_DEMO_TUNNEL_TOKEN:-}
+      TUNNEL_TOKEN: # passed on by scripts/demo.sh for a named tunnel only; otherwise not set at all
     depends_on:
       nginx:
         condition: service_healthy
