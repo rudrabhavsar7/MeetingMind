@@ -63,6 +63,14 @@ jobs:
       - name: Run tests
         run: poetry run pytest -v --tb=short
 
+  nginx:
+    name: Nginx rate limits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Credential routes are rate limited, others are not
+        run: ./scripts/check-nginx-limits.sh
+
   frontend:
     name: Frontend (Node.js)
     runs-on: ubuntu-latest
