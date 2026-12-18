@@ -38,6 +38,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { formatDuration } from "@/lib/format";
 import { useMeeting, useTranscriptSegments, useActionItems, useDecisions, usePatchActionItem, useSummaryVersions, useMediaUrl, useRegenerateSummary, useDeleteMeeting, useRenameSpeaker } from "@/lib/queries/meetings";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePipelineEvents, type PipelineEvent } from "@/hooks/use-pipeline-events";
@@ -51,11 +52,6 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-function formatDuration(seconds: number): string {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
-}
 
 const SPEAKER_COLORS: Record<string, string> = {
   "Speaker 1": "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
