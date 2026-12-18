@@ -1,8 +1,14 @@
 from functools import lru_cache
+from importlib.util import find_spec
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def local_stt_installed() -> bool:
+    """False in the slim image, which leaves out faster-whisper."""
+    return find_spec("faster_whisper") is not None
 
 
 class Settings(BaseSettings):
@@ -149,6 +155,8 @@ class Settings(BaseSettings):
                 raise ValueError("MEETINGMIND_JWT_SECRET must contain at least 32 bytes of generated entropy in staging and production")
 
         if not self.use_mock_ai:
+            if self.stt_provider == "local" and not local_stt_installed():
+                raise ValueError("This image has no local speech-to-text: set MEETINGMIND_STT_PROVIDER=openai and MEETINGMIND_STT_BASE_URL")
             roles = {
                 "STT": (self.stt_provider, self.stt_base_url),
                 "LLM": (self.llm_provider, self.llm_base_url),

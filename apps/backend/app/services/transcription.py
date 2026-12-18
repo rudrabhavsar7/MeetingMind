@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import uuid
 import wave
+from importlib.util import find_spec
 from typing import Any, cast
 
 from app.core.config import Settings
@@ -298,6 +299,9 @@ def build_stt_and_diarization(settings: Settings) -> tuple[STTService, Diarizati
     if not settings.diarization_enabled:
         return stt, DisabledDiarizationService()
     token = settings.diarization_huggingface_token.get_secret_value() if settings.diarization_huggingface_token else None
+    if find_spec("pyannote") is None:
+        logger.warning("This image has no diarization (pyannote); running without speaker separation")
+        return stt, DisabledDiarizationService()
     if token is None:
         # The pyannote model is gated on Hugging Face; without a token loading it would fail the whole job.
         logger.warning(

@@ -60,3 +60,10 @@ def test_smtp_credentials_must_be_configured_as_a_pair() -> None:
             smtp_from_email="meetingmind@localhost",
             smtp_username="meetingmind",
         )
+
+
+def test_an_image_without_local_speech_to_text_says_what_to_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.core.config.local_stt_installed", lambda: False)
+    with pytest.raises(ValueError, match="MEETINGMIND_STT_PROVIDER=openai"):
+        Settings(use_mock_ai=False)
+    assert Settings(use_mock_ai=False, stt_provider="openai", stt_base_url="http://stt").stt_provider == "openai"
