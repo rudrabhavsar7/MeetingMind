@@ -341,3 +341,23 @@ about the database, and why?" on the 208 s meeting, 3 questions each: both model
 network). `120b` cited its sources more precisely; `20b` twice worded the reason loosely. The questions
 took 0.6 to 1.2 s. The question cap and meeting cap were checked live: the second question and a new
 meeting were refused with HTTP 429 and `Demo limit reached: ...`.
+
+## Joining hosted speech-to-text pieces (2026-12-18)
+
+Recordings over 10 minutes are sent in overlapping pieces. Keeping whole segments by their midpoint repeated
+words at both cuts of a 1300 s test clip, so the pieces are now joined word by word
+(`app/services/transcript_merge.py`).
+
+Clip: 1300 s of the LibriVox reading above from 33.8 s (`ffmpeg -ss 33.8 -t 1300`), an offset chosen so that
+both cuts (10:00 and 20:00) fall inside speech. One Groq `whisper-large-v3-turbo` transcription (3 requests);
+both merges ran on those saved responses, so only the merge differs.
+
+| | Segment midpoint | Word-level join |
+|---|---|---|
+| Word errors against the book text | 98 of 3096 (3.2 %) | 82 of 3096 (2.6 %) |
+| Repeated at 10:00 | "not at all" | none |
+| Repeated at 20:00 | "my own seal imitated my photograph bought we were both in the photograph" | none |
+| Neighbouring segments overlapping in time | 2 | 0 |
+| Segments out of start-time order | 0 | 0 |
+
+The API times segments, not words, so the times of a segment split at a cut are estimated from word lengths.

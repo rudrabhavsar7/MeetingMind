@@ -13,6 +13,7 @@ from typing import Any, cast
 from app.core.config import Settings
 from app.models.meeting import TranscriptSegment
 from app.services.providers import ProviderRejected, bearer, post
+from app.services.transcript_merge import Span, merge_pieces
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +107,7 @@ class HostedSTTService(STTService):
 
     Audio is converted to 16 kHz mono WAV and sent in pieces, so a long recording stays under the
     provider's upload limit (25 MB on Groq's free tier; 10 minutes of this WAV is about 19 MB). Each
-    piece overlaps its neighbours, so no word is cut at a boundary, and a segment is kept by the piece
-    its midpoint belongs to.
+    piece overlaps its neighbours, so no word is cut at a boundary; see ``transcript_merge``.
     """
 
     def __init__(
@@ -135,45 +135,38 @@ class HostedSTTService(STTService):
     async def _transcribe_wav(self, meeting_id: uuid.UUID, wav_path: str) -> list[TranscriptSegment]:
         import httpx
 
-        results: list[TranscriptSegment] = []
+        pieces: list[list[Span]] = []
+        cuts: list[float] = []
         async with httpx.AsyncClient(timeout=300) as client:
             with wave.open(wav_path, "rb") as audio:
                 rate = audio.getframerate()
                 duration = audio.getnframes() / rate
                 start = 0.0
                 while start < duration:
-                    end = start + self.chunk_seconds
                     offset = max(0.0, start - self.overlap_seconds)
                     audio.setpos(int(offset * rate))
-                    frames = audio.readframes(int((end + self.overlap_seconds - offset) * rate))
+                    frames = audio.readframes(int((start + self.chunk_seconds + self.overlap_seconds - offset) * rate))
                     data = await self._request(client, _wav_bytes(audio.getparams(), frames))
-                    for seg in data.get("segments") or []:
-                        begins, ends = offset + float(seg["start"]), min(offset + float(seg["end"]), duration)
-                        middle = (begins + ends) / 2
-                        # The last piece keeps everything after its start.
-                        if middle < start or (middle >= end and end < duration):
-                            continue
-                        text = str(seg.get("text", "")).strip()
-                        # Whisper's own silence rule; without it, silence comes back as invented phrases.
-                        silent = seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1
-                        if not text or silent:
-                            continue
-                        results.append(
-                            TranscriptSegment(
-                                workspace_id=uuid.uuid4(),
-                                meeting_id=meeting_id,
-                                client_instance_id=uuid.uuid4(),
-                                speaker_label="SPEAKER_00",
-                                start_time=begins,
-                                end_time=ends,
-                                sequence_number=len(results),
-                                text=text,
-                                is_final=True,
-                                language=self.language,
-                            )
-                        )
-                    start = end
-        return results
+                    if start:
+                        cuts.append(start)
+                    pieces.append(_spans(data, offset, duration))
+                    start += self.chunk_seconds
+
+        return [
+            TranscriptSegment(
+                workspace_id=uuid.uuid4(),
+                meeting_id=meeting_id,
+                client_instance_id=uuid.uuid4(),
+                speaker_label="SPEAKER_00",
+                start_time=span.start,
+                end_time=span.end,
+                sequence_number=index,
+                text=span.text,
+                is_final=True,
+                language=self.language,
+            )
+            for index, span in enumerate(merge_pieces(pieces, cuts, self.overlap_seconds))
+        ]
 
     async def _request(self, client: Any, wav: bytes) -> dict[str, Any]:
         form = {"model": self.model, "response_format": "verbose_json", "temperature": "0"}
@@ -188,6 +181,18 @@ class HostedSTTService(STTService):
             files={"file": ("audio.wav", wav, "audio/wav")},
         )
         return cast(dict[str, Any], response.json())
+
+
+def _spans(data: dict[str, Any], offset: float, duration: float) -> list[Span]:
+    """One piece's segments on the recording's clock."""
+    spans = []
+    for segment in data.get("segments") or []:
+        text = str(segment.get("text", "")).strip()
+        # Whisper's own silence rule; without it, silence comes back as invented phrases.
+        silent = segment.get("no_speech_prob", 0) > 0.6 and segment.get("avg_logprob", 0) < -1
+        if text and not silent:
+            spans.append(Span(offset + float(segment["start"]), min(offset + float(segment["end"]), duration), text))
+    return spans
 
 
 def _to_wav(source: str, destination: str) -> None:
