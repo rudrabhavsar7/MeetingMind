@@ -65,6 +65,8 @@ FAKE_CURL = r"""#!/usr/bin/env bash
 case "$*" in
   *dns-query*)
     args="$*"; name="${args##*name=}"
+    echo "$name" >> "$STATE/lookups"
+    if [ -e "$STATE/slow" ] && [ "$(wc -l < "$STATE/lookups")" = 1 ]; then echo '{"Status":3}'; exit; fi
     if grep -qx "${name%%.*}" "$STATE/dead" 2>/dev/null; then echo '{"Status":3}'
     else echo '{"Status":0,"Answer":[{"type":1,"data":"104.16.0.1"}]}'; fi ;;
   *) printf 200 ;;
@@ -83,10 +85,12 @@ def demo(checkout: Path, tmp_path: Path) -> Path:
     return checkout
 
 
-def run_demo(demo: Path, command: str, *dead: int) -> subprocess.CompletedProcess[str]:
+def run_demo(demo: Path, command: str, *dead: int, **settings: str) -> subprocess.CompletedProcess[str]:
     state = demo.parent
     (state / "dead").write_text("".join(f"quick-tunnel-number-{n}\n" for n in dead))
-    env = {**os.environ, "PATH": f"{state / 'bin'}:{os.environ['PATH']}", "STATE": str(state), "DEMO_TUNNEL_WAIT": "0"}
+    path = f"{state / 'bin'}:{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "STATE": str(state), "DEMO_TUNNEL_WAIT": "0", "DEMO_DNS_WAIT": "0"}
+    env.update(settings)
     env.pop("DEMO_KEYS_FILE", None)
     return subprocess.run(["bash", "scripts/demo.sh", command], cwd=demo, env=env, capture_output=True, text=True, timeout=60)
 
@@ -98,6 +102,16 @@ def test_a_dead_tunnel_is_recreated_and_only_the_working_address_is_printed(demo
     assert "https://quick-tunnel-number-2.trycloudflare.com" in result.stdout
     assert "number-1." not in result.stdout + result.stderr
     assert "MEETINGMIND_PUBLIC_URL=https://quick-tunnel-number-2.trycloudflare.com" in (demo / ".env.demo").read_text()
+
+
+def test_a_connected_tunnel_is_given_time_to_be_published(demo: Path) -> None:
+    (demo.parent / "slow").touch()  # not in DNS at the first look
+
+    result = run_demo(demo, "up", DEMO_DNS_WAIT="30", DEMO_TUNNEL_POLL="0")
+
+    assert result.returncode == 0, result.stderr
+    assert "attempt 2" not in result.stdout
+    assert "https://quick-tunnel-number-1.trycloudflare.com" in result.stdout
 
 
 def test_no_address_is_printed_when_no_tunnel_works(demo: Path) -> None:

@@ -62,6 +62,8 @@ tunnel_url() { # the address of the running tunnel: the fixed one, or what cloud
   fi
 }
 
+UNPUBLISHED="the name is not in public DNS yet (this can take a few minutes)"
+
 # Why visitors cannot use this address, or nothing (and success) if they can. The name is looked up at
 # 1.1.1.1 only: asking the system resolver too early makes it, and the router, remember "no such name".
 tunnel_problem() { # tunnel_problem URL
@@ -73,19 +75,24 @@ tunnel_problem() { # tunnel_problem URL
   answer="$(curl -s -m 10 -H 'accept: application/dns-json' "https://1.1.1.1/dns-query?name=$host&type=A")" ||
     { echo "cannot reach 1.1.1.1 to look up the name"; return 1; }
   ip="$(grep -oE '"data":"[0-9]+(\.[0-9]+){3}"' <<<"$answer" | head -1 | cut -d'"' -f4)" || true
-  [ -n "$ip" ] || { echo "the name is not in public DNS yet"; return 1; }
+  [ -n "$ip" ] || { echo "$UNPUBLISHED"; return 1; }
   code="$(curl -s -m 15 -o /dev/null -w '%{http_code}' --resolve "$host:443:$ip" "$url/nginx-health")" || true
   [ "$code" = 200 ] || { echo "HTTPS through the tunnel answered ${code:-nothing}"; return 1; }
 }
 
-wait_for_tunnel() { # sets URL once it works; on timeout sets PROBLEM
-  local deadline=$((SECONDS + ${DEMO_TUNNEL_WAIT:-120})) last=""
+# Sets URL once it works; on timeout sets PROBLEM. A tunnel that has not connected after 2 minutes is
+# given up. A connected one is only waiting to be published, which has taken over 3 minutes: a new tunnel
+# would start that wait again, so it gets 6.
+wait_for_tunnel() {
+  local start=$SECONDS limit last=""
   while true; do
     URL="$(tunnel_url)"
     if PROBLEM="$(tunnel_problem "$URL")"; then return 0; fi
     [ "$PROBLEM" = "$last" ] || echo "  waiting: $PROBLEM"
     last="$PROBLEM"
-    [ "$SECONDS" -lt "$deadline" ] || return 1
+    limit="${DEMO_TUNNEL_WAIT:-120}"
+    [ "$PROBLEM" != "$UNPUBLISHED" ] || limit="${DEMO_DNS_WAIT:-360}"
+    [ $((SECONDS - start)) -lt "$limit" ] || return 1
     sleep "${DEMO_TUNNEL_POLL:-5}"
   done
 }
