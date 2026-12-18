@@ -1,0 +1,50 @@
+# Demo mode: slim images, speech-to-text and LLM on Groq, embeddings local. OPT-IN: meeting audio,
+# transcripts and Ask AI questions are sent to Groq. Use only synthetic or public recordings.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build --wait
+#
+# Needs MEETINGMIND_STT_API_KEY and MEETINGMIND_LLM_API_KEY (.env or --env-file). Provider settings in
+# .env are ignored here, so a local-AI .env can be used unchanged.
+
+x-demo-env: &demo-env
+  MEETINGMIND_STT_PROVIDER: openai
+  MEETINGMIND_STT_BASE_URL: https://api.groq.com/openai/v1
+  MEETINGMIND_STT_MODEL: whisper-large-v3-turbo
+  MEETINGMIND_STT_API_KEY: ${MEETINGMIND_STT_API_KEY:?Set MEETINGMIND_STT_API_KEY (your Groq key)}
+  MEETINGMIND_LLM_PROVIDER: openai
+  MEETINGMIND_LLM_BASE_URL: https://api.groq.com/openai/v1
+  MEETINGMIND_LLM_MODEL: openai/gpt-oss-20b
+  MEETINGMIND_LLM_REASONING_EFFORT: low
+  MEETINGMIND_LLM_API_KEY: ${MEETINGMIND_LLM_API_KEY:?Set MEETINGMIND_LLM_API_KEY (your Groq key)}
+  MEETINGMIND_LLM_CHAT_MODEL: ${MEETINGMIND_LLM_CHAT_MODEL:-openai/gpt-oss-120b}
+  MEETINGMIND_LLM_MAX_INPUT_CHARS: "16000"
+  MEETINGMIND_DIARIZATION_ENABLED: "false"
+  MEETINGMIND_DEMO_DAILY_MEETING_LIMIT: ${MEETINGMIND_DEMO_DAILY_MEETING_LIMIT:-20}
+  MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT: ${MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT:-60}
+
+x-demo-backend: &demo-backend
+  image: ${MEETINGMIND_DEMO_API_IMAGE:-meetingmind-demo-api:local}
+  build:
+    context: ./apps/backend
+    args:
+      LOCAL_AI: "false"
+  environment: *demo-env
+
+services:
+  api: *demo-backend
+  worker: *demo-backend
+  beat: *demo-backend
+  migrate: *demo-backend
+  seed: *demo-backend
+
+  frontend:
+    image: ${MEETINGMIND_DEMO_WEB_IMAGE:-meetingmind-demo-web:local}
+    build:
+      context: ./apps/frontend
+      args:
+        # Empty: the browser calls whatever host served the page, so one image works behind any URL.
+        NEXT_PUBLIC_API_BASE_URL: ""
+
+  ollama-init:
+    environment:
+      LLM_PROVIDER: openai # only the embedding model is downloaded
