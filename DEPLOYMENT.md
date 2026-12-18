@@ -33,6 +33,9 @@ MEETINGMIND_LLM_API_KEY=
 To keep the key outside the repository instead, put them in another file and run
 `DEMO_KEYS_FILE=/path/to/keys.env make demo-up` (pass it to the other `demo-` commands too).
 
+`make demo-up` builds from your checkout, so it stops if the checkout is behind `origin/main`; run `git pull` first
+(`DEMO_ALLOW_STALE=1` overrides). It prints the commit it built from.
+
 It prints the public address, both account names and where their passwords are. Passwords are never
 printed.
 
