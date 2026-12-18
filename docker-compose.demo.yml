@@ -25,7 +25,7 @@ x-demo-env: &demo-env
   MEETINGMIND_DEMO_NOTICE: "Demo mode: audio is sent to an external AI provider (Groq)"
   MEETINGMIND_DEMO_VIEWER_EMAIL: ${MEETINGMIND_DEMO_VIEWER_EMAIL:-viewer@meetingmind.local}
   MEETINGMIND_SEED_WORKSPACE_NAME: ${MEETINGMIND_SEED_WORKSPACE_NAME:-MeetingMind Demo}
-  MEETINGMIND_SEED_SAMPLE_MEETING: ${MEETINGMIND_SEED_SAMPLE_MEETING:-true}
+  MEETINGMIND_SEED_SAMPLE_MEETING: ${MEETINGMIND_SEED_SAMPLE_MEETING:-false}
 
 x-demo-backend: &demo-backend
   image: ${MEETINGMIND_DEMO_API_IMAGE:-meetingmind-demo-api:local}

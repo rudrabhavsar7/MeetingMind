@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The public demo: `demo.sh up | down | rotate` (make demo-up / demo-down / demo-rotate-password).
+# The public demo: `demo.sh up | down | seed | rotate` (make demo-up / demo-down / demo-seed /
+# demo-rotate-password).
 #
 # Settings and secrets live in .env.demo (created on first run). The API keys can instead come from a
 # second file outside the repository: DEMO_KEYS_FILE=~/keys.env make demo-up
@@ -31,7 +32,7 @@ compose() {
 create_env() {
   [ -e "$ENV_FILE" ] && return
   ./scripts/init-env.sh "$ENV_FILE"
-  set_value MEETINGMIND_SEED_SAMPLE_MEETING true
+  set_value MEETINGMIND_SEED_SAMPLE_MEETING false
   set_value MEETINGMIND_SEED_WORKSPACE_NAME "MeetingMind Demo"
   set_value MEETINGMIND_DEMO_VIEWER_EMAIL viewer@meetingmind.local
   set_value MEETINGMIND_DEMO_VIEWER_PASSWORD "$(new_password)"
@@ -101,9 +102,15 @@ rotate() {
   echo "New viewer password is in $ENV_FILE as MEETINGMIND_DEMO_VIEWER_PASSWORD."
 }
 
+seed_meetings() {
+  [ -e "$ENV_FILE" ] || { echo "No $ENV_FILE yet: run 'make demo-up' first." >&2; exit 1; }
+  compose exec -T api python - < scripts/demo_seed.py
+}
+
 case "${1:-}" in
   up) up ;;
   down) docker compose -p "$PROJECT" down --remove-orphans ;;
+  seed) seed_meetings ;;
   rotate) rotate ;;
-  *) echo "usage: $0 up|down|rotate" >&2; exit 2 ;;
+  *) echo "usage: $0 up|down|seed|rotate" >&2; exit 2 ;;
 esac
