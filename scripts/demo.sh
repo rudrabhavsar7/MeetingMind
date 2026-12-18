@@ -83,16 +83,23 @@ tunnel_problem() { # tunnel_problem URL
 # Sets URL once it works; on timeout sets PROBLEM. A tunnel that has not connected after 2 minutes is
 # given up. A connected one is only waiting to be published, which has taken over 3 minutes: a new tunnel
 # would start that wait again, so it gets 6.
+# One success is not enough: while a name is being published, some of a resolver's caches still say "no such
+# name" (for up to 60 s, the zone's negative TTL). So the checks must keep passing for that long.
 wait_for_tunnel() {
-  local start=$SECONDS limit last=""
+  local start=$SECONDS good_since="" limit last=""
   while true; do
     URL="$(tunnel_url)"
-    if PROBLEM="$(tunnel_problem "$URL")"; then return 0; fi
-    [ "$PROBLEM" = "$last" ] || echo "  waiting: $PROBLEM"
-    last="$PROBLEM"
-    limit="${DEMO_TUNNEL_WAIT:-120}"
-    [ "$PROBLEM" != "$UNPUBLISHED" ] || limit="${DEMO_DNS_WAIT:-360}"
-    [ $((SECONDS - start)) -lt "$limit" ] || return 1
+    if PROBLEM="$(tunnel_problem "$URL")"; then
+      [ -n "$good_since" ] || { good_since=$SECONDS; echo "  it answers; checking that it stays so..."; }
+      [ $((SECONDS - good_since)) -lt "${DEMO_STABLE_SECONDS:-60}" ] || return 0
+    else
+      good_since=""
+      [ "$PROBLEM" = "$last" ] || echo "  waiting: $PROBLEM"
+      last="$PROBLEM"
+      limit="${DEMO_TUNNEL_WAIT:-120}"
+      [ "$PROBLEM" != "$UNPUBLISHED" ] || limit="${DEMO_DNS_WAIT:-360}"
+      [ $((SECONDS - start)) -lt "$limit" ] || return 1
+    fi
     sleep "${DEMO_TUNNEL_POLL:-5}"
   done
 }
@@ -121,9 +128,13 @@ connect_tunnel() {
 
 show_url() {
   [ -n "$(cloudflared_id)" ] || { echo "The demo's tunnel is not running. Start it with 'make demo-up'." >&2; exit 1; }
-  local url problem
+  local url problem try
   url="$(tunnel_url)"
-  if ! problem="$(tunnel_problem "$url")"; then
+  for try in $(seq 6); do # one lookup can hit a resolver cache that is out of date
+    problem="$(tunnel_problem "$url")" && break
+    [ "$try" = 6 ] || sleep "${DEMO_TUNNEL_POLL:-5}"
+  done
+  if [ -n "$problem" ]; then
     echo "The tunnel is not usable: $problem. Run 'make demo-up'." >&2
     exit 1
   fi

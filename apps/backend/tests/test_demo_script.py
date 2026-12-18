@@ -66,7 +66,7 @@ case "$*" in
   *dns-query*)
     args="$*"; name="${args##*name=}"
     echo "$name" >> "$STATE/lookups"
-    if [ -e "$STATE/slow" ] && [ "$(wc -l < "$STATE/lookups")" = 1 ]; then echo '{"Status":3}'; exit; fi
+    if [ -e "$STATE/slow" ] && [ "$(wc -l < "$STATE/lookups")" = "$(cat "$STATE/slow")" ]; then echo '{"Status":3}'; exit; fi
     if grep -qx "${name%%.*}" "$STATE/dead" 2>/dev/null; then echo '{"Status":3}'
     else echo '{"Status":0,"Answer":[{"type":1,"data":"104.16.0.1"}]}'; fi ;;
   *) printf 200 ;;
@@ -89,7 +89,8 @@ def run_demo(demo: Path, command: str, *dead: int, **settings: str) -> subproces
     state = demo.parent
     (state / "dead").write_text("".join(f"quick-tunnel-number-{n}\n" for n in dead))
     path = f"{state / 'bin'}:{os.environ['PATH']}"
-    env = {**os.environ, "PATH": path, "STATE": str(state), "DEMO_TUNNEL_WAIT": "0", "DEMO_DNS_WAIT": "0"}
+    env = {**os.environ, "PATH": path, "STATE": str(state)}
+    env.update({f"DEMO_{name}": "0" for name in ("TUNNEL_WAIT", "DNS_WAIT", "STABLE_SECONDS", "TUNNEL_POLL")})
     env.update(settings)
     env.pop("DEMO_KEYS_FILE", None)
     return subprocess.run(["bash", "scripts/demo.sh", command], cwd=demo, env=env, capture_output=True, text=True, timeout=60)
@@ -105,13 +106,29 @@ def test_a_dead_tunnel_is_recreated_and_only_the_working_address_is_printed(demo
 
 
 def test_a_connected_tunnel_is_given_time_to_be_published(demo: Path) -> None:
-    (demo.parent / "slow").touch()  # not in DNS at the first look
+    (demo.parent / "slow").write_text("1")  # not in DNS at the first look
 
-    result = run_demo(demo, "up", DEMO_DNS_WAIT="30", DEMO_TUNNEL_POLL="0")
+    result = run_demo(demo, "up", DEMO_DNS_WAIT="30")
 
     assert result.returncode == 0, result.stderr
     assert "attempt 2" not in result.stdout
     assert "https://quick-tunnel-number-1.trycloudflare.com" in result.stdout
+
+
+def test_one_successful_lookup_is_not_enough(demo: Path) -> None:
+    (demo.parent / "slow").write_text("2")  # as seen at 1.1.1.1: there, then "no such name" again
+
+    result = run_demo(demo, "up", DEMO_DNS_WAIT="30", DEMO_STABLE_SECONDS="1")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("it answers; checking") == 2
+
+
+def test_demo_url_retries_a_lookup_that_hits_an_old_cache(demo: Path) -> None:
+    (demo.parent / "run").write_text("7")
+    (demo.parent / "slow").write_text("1")
+
+    assert run_demo(demo, "url").stdout == "https://quick-tunnel-number-7.trycloudflare.com\n"
 
 
 def test_no_address_is_printed_when_no_tunnel_works(demo: Path) -> None:

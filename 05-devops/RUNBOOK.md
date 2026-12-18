@@ -78,7 +78,8 @@ access token). To cut everyone off at once, `make demo-down`.
 ### Troubleshooting the public address
 
 `make demo-up` prints an address only after cloudflared has registered a connection for it, 1.1.1.1
-resolves it and an HTTPS request through it gets 200 from nginx. Publishing a new name has taken over 3
+resolves it and an HTTPS request through it gets 200 from nginx, and these have kept passing for 60 seconds
+(one resolver cache can still say "no such name" while another already has it). Publishing a new name has taken over 3
 minutes, so a connected tunnel gets 6 before it is replaced; one that has not connected gets 2. After 3
 attempts it gives up. `make demo-url` repeats the checks on the running tunnel.
 
