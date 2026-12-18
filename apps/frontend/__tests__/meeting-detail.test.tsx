@@ -184,6 +184,20 @@ describe("meeting detail page", () => {
     expect(await screen.findByText(/still recording. Stop the capture/)).toBeInTheDocument();
   });
 
+  it("hides the participant count when nobody was identified", async () => {
+    const key = `get ${BASE}`;
+    const saved = responses[key];
+    responses[key] = { data: { ...(saved as { data: object }).data, participant_count: 0 } };
+    try {
+      renderPage();
+
+      const duration = await screen.findByText("3m 26s", { exact: false });
+      expect(duration.parentElement).not.toHaveTextContent(/participants|0/);
+    } finally {
+      responses[key] = saved;
+    }
+  });
+
   it("says why a silent meeting failed", async () => {
     const key = `get ${BASE}`;
     const saved = responses[key];

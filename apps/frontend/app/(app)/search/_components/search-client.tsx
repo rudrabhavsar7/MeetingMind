@@ -21,6 +21,16 @@ const suggestedQueries = [
 
 // ─── Citation Modal ──────────────────────────────────────────────────────────
 
+// Excerpts carry diarization tags such as "[SPEAKER_00]". With one tag only (also the case when
+// diarization is off) a number would tell the reader nothing, so it is dropped.
+function readableExcerpt(text: string): string {
+  const whole = text.replace(/\[S[A-Z_0-9]*$/, ""); // a tag cut off at the end of the snippet
+  const severalSpeakers = new Set(whole.match(/\[SPEAKER_\d+\]/g)).size > 1;
+  return whole
+    .replace(/\[SPEAKER_(\d+)\] ?/g, (_, n: string) => (severalSpeakers ? `Speaker ${Number(n) + 1}: ` : ""))
+    .trim();
+}
+
 function CitationCard({ citation }: { citation: Citation }) {
   return (
     <Card className="border-primary/20 bg-primary/5">
@@ -42,7 +52,7 @@ function CitationCard({ citation }: { citation: Citation }) {
           </a>
         </div>
         <p className="text-xs text-foreground/80 leading-relaxed italic border-l-2 border-primary/30 pl-2">
-          &ldquo;{citation.segment_text}&rdquo;
+          &ldquo;{readableExcerpt(citation.segment_text)}&rdquo;
         </p>
       </CardContent>
     </Card>

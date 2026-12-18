@@ -335,7 +335,7 @@ export default function MeetingDetailClient() {
                   {formatDuration(meeting.duration_seconds)}
                 </span>
               )}
-              {meeting.participant_count && (
+              {!!meeting.participant_count && (
                 <span className="flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" />
                   {meeting.participant_count} participants

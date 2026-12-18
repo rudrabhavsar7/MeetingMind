@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 
 let requests: { key: string; body: unknown }[] = [];
+let excerpt = "";
 
 async function fakeAdapter(config: InternalAxiosRequestConfig) {
   const key = `${config.method} ${config.url}`;
@@ -29,7 +30,7 @@ async function fakeAdapter(config: InternalAxiosRequestConfig) {
           meeting_title: "Planning call",
           meeting_date: "2026-12-16T09:00:00Z",
           chunk_id: "c1",
-          text: "We will keep PostgreSQL.",
+          text: excerpt,
           score: 0.71,
           start_time: 62.48,
           end_time: 70,
@@ -42,6 +43,7 @@ async function fakeAdapter(config: InternalAxiosRequestConfig) {
 describe("Ask AI page", () => {
   beforeEach(() => {
     requests = [];
+    excerpt = "We will keep PostgreSQL.";
     apiClient.defaults.adapter = fakeAdapter;
     Element.prototype.scrollIntoView = () => undefined;
     useAuthStore.setState({
@@ -76,5 +78,22 @@ describe("Ask AI page", () => {
     expect(requests).toEqual([
       { key: "post /workspaces/w1/rag/chat", body: { question: "What did we decide about the database?" } },
     ]);
+  });
+
+  it.each([
+    ["[SPEAKER_00] Keep it.\n[SPEAKER_01] Agreed.\n[SPEAKER_0", "“Speaker 1: Keep it. Speaker 2: Agreed.”"],
+    ["[SPEAKER_00] Keep it.\n[SPEAKER_00] For now.", "“Keep it. For now.”"],
+  ])("shows speaker tags readably: %s", async (text, shown) => {
+    excerpt = text;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SearchClient />
+      </QueryClientProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText("Chat input"), { target: { value: "What did we decide?" } });
+    fireEvent.click(screen.getByLabelText("Send message"));
+
+    expect(await screen.findByText(shown, { selector: "p.italic" })).toBeInTheDocument();
   });
 });
