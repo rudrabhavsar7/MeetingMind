@@ -220,6 +220,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ status: 'error', error: 'Grant this server origin in the extension settings first.' });
           return;
         }
+        const { apiBaseUrl: previous } = await trustedStorage.get(['apiBaseUrl']);
+        if (baseUrl !== (previous || 'http://localhost:8000/api/v1')) {
+          // A session belongs to one server: keeping it would show its workspace and send its token elsewhere.
+          await trustedStorage.remove(['extensionToken', 'workspaceId', 'workspaceName', 'activeCapture']);
+        }
         await trustedStorage.set({ apiBaseUrl: baseUrl });
         sendResponse({ status: 'ok', apiBaseUrl: baseUrl });
       } catch (error) {
