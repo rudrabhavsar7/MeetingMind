@@ -40,6 +40,7 @@ from app.models.enums import (
 )
 from app.services.storage import StorageError, StorageService
 from app.tasks.purge import purge_expired, purge_leftovers
+from app.tasks.sweeper import sweep_pipeline
 from tests.database import Database
 
 OWNED = (TranscriptSegment, TranscriptChunk, SummaryVersion, ActionItem, Decision, AIOutputCitation, AIProcessingRun, MediaObject)
@@ -237,3 +238,86 @@ def test_the_second_check_removes_only_objects_of_meetings_that_are_gone(db: Dat
     assert purge_leftovers(str(meeting.id), str(meeting.workspace_id)) == 0
     assert purge_leftovers(str(gone), str(meeting.workspace_id)) == 1
     assert len(stored) == 1
+
+
+# A capture stopped within a few seconds is discarded, not turned into a failed meeting.
+
+
+def capture(db: Database, stored: set[str], seconds: float, age: float | None = None) -> Meeting:
+    """A recording that started ``seconds`` before now and whose row is ``age`` seconds old."""
+    now = datetime.now(UTC)
+    meeting = db.add_meeting(
+        status=MeetingStatus.RECORDING,
+        started_at=now - timedelta(seconds=seconds),
+        created_at=now - timedelta(seconds=seconds if age is None else age),
+    )
+    stored.add(f"workspaces/{meeting.workspace_id}/meetings/{meeting.id}/live/parts/000000000000.pcm")
+    return meeting
+
+
+def exists(db: Database, meeting: Meeting) -> bool:
+    async def _get(session: Any) -> Meeting | None:
+        return await session.get(Meeting, meeting.id)
+
+    return db.run(_get) is not None
+
+
+def stop(client: TestClient, db: Database, meeting: Meeting) -> Any:
+    body = {"ended_at": datetime.now(UTC).isoformat(), "reason": "user_stopped"}
+    return client.post(f"{url(meeting)}/end", headers=admin(db, meeting), json=body)
+
+
+def test_stopping_after_a_moment_discards_the_capture(
+    db: Database,
+    client: TestClient,
+    stored: set[str],
+) -> None:
+    meeting = capture(db, stored, seconds=0.4)
+
+    response = stop(client, db, meeting)
+
+    assert (response.status_code, response.json()["data"]["status"]) == (200, "discarded")
+    assert not exists(db, meeting)
+    assert stored == set()
+
+
+def test_a_real_capture_is_processed(
+    db: Database,
+    client: TestClient,
+    stored: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.api.v1.meetings.queue_processing", lambda _: "task")
+    meeting = capture(db, stored, seconds=40)
+
+    assert stop(client, db, meeting).json()["data"]["status"] == "transcribing"
+    assert exists(db, meeting) and len(stored) == 1
+
+
+def test_a_client_with_a_wrong_clock_cannot_get_a_long_recording_discarded(
+    db: Database,
+    client: TestClient,
+    stored: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.api.v1.meetings.queue_processing", lambda _: "task")
+    meeting = capture(db, stored, seconds=1, age=600)  # claims one second; the server saw ten minutes
+
+    assert stop(client, db, meeting).json()["data"]["status"] == "transcribing"
+    assert exists(db, meeting)
+
+
+def test_the_sweeper_discards_an_abandoned_capture_of_a_few_seconds(
+    db: Database,
+    stored: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meeting = capture(db, stored, seconds=3600)
+
+    async def latest(self: StorageService, prefix: str) -> datetime:
+        return meeting.created_at + timedelta(seconds=2)
+
+    monkeypatch.setattr(StorageService, "latest_modified", latest)
+
+    assert sweep_pipeline()["closed"] == 1
+    assert not exists(db, meeting) and stored == set()

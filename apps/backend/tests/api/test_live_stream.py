@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -187,7 +187,16 @@ def test_parse_matches_test_helper() -> None:
 
 class FakeMeetingService:
     def __init__(self, status: MeetingStatus) -> None:
-        self.meeting = SimpleNamespace(id=MEETING_ID, workspace_id=WS_ID, status=status, ended_at=None, source_type=None)
+        a_minute_ago = datetime.now(UTC) - timedelta(minutes=1)  # long enough not to be discarded
+        self.meeting = SimpleNamespace(
+            id=MEETING_ID,
+            workspace_id=WS_ID,
+            status=status,
+            ended_at=None,
+            source_type=None,
+            started_at=a_minute_ago,
+            created_at=a_minute_ago,
+        )
 
     async def get_meeting(self, meeting_id: uuid.UUID) -> SimpleNamespace | None:
         return self.meeting if meeting_id == MEETING_ID else None

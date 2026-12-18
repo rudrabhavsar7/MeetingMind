@@ -51,6 +51,16 @@ async def delete_meeting_rows(session: AsyncSession, meeting_id: uuid.UUID) -> N
     await session.execute(delete(Meeting).where(Meeting.id == meeting_id))
 
 
+def is_too_short(meeting: Meeting, ended_at: datetime, min_seconds: int, now: datetime | None = None) -> bool:
+    """Whether a just-stopped capture was too short to hold anything.
+
+    Discarding cannot be undone, so both clocks must agree: the client's (start to stop) and the server's
+    (the meeting row's age, with slack for stopping). A skewed or delayed client only keeps the meeting.
+    """
+    age = ((now or datetime.now(UTC)) - meeting.created_at).total_seconds()
+    return min_seconds > 0 and (ended_at - meeting.started_at).total_seconds() < min_seconds and age < min_seconds + 10
+
+
 async def delete_meeting(
     session: AsyncSession,
     storage: StorageService,

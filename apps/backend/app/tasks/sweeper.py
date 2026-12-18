@@ -89,6 +89,7 @@ def _would(action: str, meeting: Meeting, reason: str) -> None:
 
 async def _close_dead_captures(now: datetime, result: dict[str, int], dry_run: bool) -> None:
     """End recordings that stopped sending audio, processing whatever did arrive."""
+    from app.services import purge
     from app.services.live_audio import parts_prefix
     from app.services.storage import StorageService
 
@@ -101,8 +102,13 @@ async def _close_dead_captures(now: datetime, result: dict[str, int], dry_run: b
         last_audio = await storage.latest_modified(parts_prefix(meeting.workspace_id, meeting.id))
         if last_audio is not None and last_audio < now - timedelta(minutes=settings.live_idle_timeout_minutes):
             result["closed"] += 1
+            # Both times are the server's: audio stopped within seconds of the capture starting.
+            short = (last_audio - meeting.created_at).total_seconds() < settings.min_capture_seconds
             if dry_run:
-                _would("close and process", meeting, f"no new audio since {last_audio:%Y-%m-%d %H:%M} UTC")
+                _would("discard" if short else "close and process", meeting, f"no new audio since {last_audio:%Y-%m-%d %H:%M} UTC")
+                return
+            if short:
+                await purge.delete_meeting(session, storage, meeting, actor_user_id=None, request_id="short-capture")
                 return
             meeting.ended_at = last_audio
             meeting.status = MeetingStatus.TRANSCRIBING

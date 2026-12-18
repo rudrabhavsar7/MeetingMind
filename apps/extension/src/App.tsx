@@ -213,8 +213,9 @@ export default function App() {
   };
 
   const handleStopCapture = async () => {
-    const result = await runtimeRequest<{ status: string; error?: string }>({ type: 'STOP_CAPTURE' });
+    const result = await runtimeRequest<{ status: string; error?: string; discarded?: boolean }>({ type: 'STOP_CAPTURE' });
     if (result?.status !== 'stopped') { setErrorMessage(result?.error ?? 'Could not finish the meeting yet. Try Stop again.'); return; }
+    setErrorMessage(result.discarded ? 'That capture was only a few seconds long, so it was not saved.' : null);
     setPaused(false); setAudioLevel(0); setState('detected');
   };
 
