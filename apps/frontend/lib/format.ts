@@ -10,3 +10,11 @@ export function formatDuration(totalSeconds: number): string {
   if (minutes < 60) return `${minutes}m`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
+
+// Diarization tags ("SPEAKER_00") read as "Speaker 1". With only one speaker (also the case when
+// diarization is off) a number would tell the reader nothing, so there is no label.
+export function speakerTagLabel(tag: string, severalSpeakers: boolean): string | null {
+  const match = /^SPEAKER_(\d+)$/.exec(tag);
+  if (!match) return tag;
+  return severalSpeakers ? `Speaker ${Number(match[1]) + 1}` : null;
+}

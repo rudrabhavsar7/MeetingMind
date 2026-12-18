@@ -283,14 +283,15 @@ async def list_workspace_action_items(
     from sqlalchemy import desc, select
 
     from app.models.enums import ActionItemStatus
-    from app.models.meeting import ActionItem
+    from app.models.meeting import ActionItem, Meeting
 
     if limit < 1 or limit > 100:
         limit = 50
 
     stmt = (
         select(ActionItem)
-        .where(ActionItem.workspace_id == workspace_id, ActionItem.deleted_at.is_(None))
+        .join(Meeting, Meeting.id == ActionItem.meeting_id)
+        .where(ActionItem.workspace_id == workspace_id, ActionItem.deleted_at.is_(None), Meeting.deleted_at.is_(None))
         .order_by(desc(ActionItem.status == "open"), ActionItem.due_date.asc().nullslast(), ActionItem.created_at.desc())
     )
     if status_filter:

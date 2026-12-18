@@ -45,7 +45,25 @@ tunnel_url() { # the quick tunnel's newest address, from cloudflared's log
   compose logs --no-color cloudflared 2>/dev/null | grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' | tail -1
 }
 
+# The images are built from this checkout, so a checkout that is behind main gives a demo without the newest fixes.
+check_current() {
+  local behind
+  if ! GIT_TERMINAL_PROMPT=0 timeout 30 git fetch --quiet origin main; then
+    echo "Could not reach origin: comparing with the last fetched main." >&2
+  fi
+  behind="$(git rev-list --count HEAD..origin/main)"
+  if [ "$behind" != 0 ] && [ -z "${DEMO_ALLOW_STALE:-}" ]; then
+    echo "This checkout is $behind commit(s) behind origin/main, so the demo would be built from old code." >&2
+    echo "Run 'git pull' first (or DEMO_ALLOW_STALE=1 make demo-up to build it anyway)." >&2
+    exit 1
+  fi
+}
+
 up() {
+  check_current
+  MEETINGMIND_BUILD_REVISION="$(git rev-parse --short HEAD)"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || MEETINGMIND_BUILD_REVISION+="-modified"
+  export MEETINGMIND_BUILD_REVISION
   create_env
   if [ -z "$(value MEETINGMIND_STT_API_KEY)" ] || [ -z "$(value MEETINGMIND_LLM_API_KEY)" ]; then
     echo "Set MEETINGMIND_STT_API_KEY and MEETINGMIND_LLM_API_KEY (your Groq key) in $ENV_FILE, then run 'make demo-up' again." >&2
@@ -89,6 +107,7 @@ up() {
 
   echo
   echo "Demo is up:  $url"
+  echo "  Built from commit $MEETINGMIND_BUILD_REVISION"
   echo "  Viewer (read-only): $(value MEETINGMIND_DEMO_VIEWER_EMAIL), password in $ENV_FILE as MEETINGMIND_DEMO_VIEWER_PASSWORD"
   echo "  Admin:              $(value MEETINGMIND_SEED_ADMIN_EMAIL), password in $ENV_FILE as MEETINGMIND_SEED_ADMIN_PASSWORD"
   echo "  Extension server:   $url/api/v1"

@@ -1,5 +1,6 @@
 "use client";
 
+import { speakerTagLabel } from "@/lib/format";
 import { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import { Send, Sparkles, Loader2, User, Bot, ExternalLink } from "lucide-react";
@@ -20,6 +21,18 @@ const suggestedQueries = [
 ];
 
 // ─── Citation Modal ──────────────────────────────────────────────────────────
+
+// Excerpts carry diarization tags such as "[SPEAKER_00]".
+function readableExcerpt(text: string): string {
+  const whole = text.replace(/\[S[A-Z_0-9]*$/, ""); // a tag cut off at the end of the snippet
+  const severalSpeakers = new Set(whole.match(/\[SPEAKER_\d+\]/g)).size > 1;
+  return whole
+    .replace(/\[(SPEAKER_\d+)\] ?/g, (_, tag: string) => {
+      const label = speakerTagLabel(tag, severalSpeakers);
+      return label ? `${label}: ` : "";
+    })
+    .trim();
+}
 
 function CitationCard({ citation }: { citation: Citation }) {
   return (
@@ -42,7 +55,7 @@ function CitationCard({ citation }: { citation: Citation }) {
           </a>
         </div>
         <p className="text-xs text-foreground/80 leading-relaxed italic border-l-2 border-primary/30 pl-2">
-          &ldquo;{citation.segment_text}&rdquo;
+          &ldquo;{readableExcerpt(citation.segment_text)}&rdquo;
         </p>
       </CardContent>
     </Card>

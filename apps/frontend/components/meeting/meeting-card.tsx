@@ -113,7 +113,7 @@ export function MeetingCard({ meeting }: MeetingCardProps) {
                 {formatDuration(meeting.duration_seconds)}
               </span>
             )}
-            {meeting.participant_count !== null && (
+            {!!meeting.participant_count && (
               <span className="flex items-center gap-1">
                 <Users className="h-3 w-3" />
                 {meeting.participant_count} participants
