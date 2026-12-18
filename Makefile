@@ -93,7 +93,7 @@ ci: lint typecheck test build ## Run the full CI check suite locally
 # ===========================================================================
 # Docker Compose
 # ===========================================================================
-.PHONY: env up up-prod up-gpu down destroy ps logs migrate seed docker-build
+.PHONY: demo-up demo-down demo-rotate-password env up up-prod up-gpu down destroy ps logs migrate seed docker-build
 
 env: ## Create .env with generated secrets (never overwrites an existing one)
 	@./scripts/init-env.sh
@@ -111,6 +111,15 @@ up-prod: .env ## Same stack without docker-compose.override.yml (no dev ports, n
 
 up-gpu: .env ## Build the backend with CUDA PyTorch and run Whisper on the GPU
 	TORCH_VARIANT=cu126 MEETINGMIND_STT_DEVICE=cuda ./scripts/compose-up.sh
+
+demo-up: ## Public demo: slim images, Groq, Cloudflare Tunnel; prints the URL (see DEPLOYMENT.md)
+	@./scripts/demo.sh up
+
+demo-down: ## Stop the demo (its data is kept)
+	@./scripts/demo.sh down
+
+demo-rotate-password: ## Give the demo viewer a new password and sign out its sessions
+	@./scripts/demo.sh rotate
 
 down: ## Stop all services (data volumes are kept)
 	docker compose down
