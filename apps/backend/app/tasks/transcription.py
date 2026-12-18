@@ -39,6 +39,8 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
     from app.models.ai import SummaryVersion
     from app.models.enums import MeetingStatus
     from app.models.meeting import Meeting, MeetingParticipant, TranscriptChunk, TranscriptSegment
+    from app.models.workspace import Workspace
+    from app.services.glossary import glossary_prompt
     from app.services.live_audio import raw_audio_prefixes
     from app.services.storage import StorageService
     from app.services.transcription import build_stt_and_diarization
@@ -77,6 +79,8 @@ def process_audio(self, meeting_id: str, workspace_id: str, object_key: str) -> 
             emit(meeting_id, "transcription_started")
 
             stt, diar = build_stt_and_diarization(settings)
+            workspace = await session.get(Workspace, wid)
+            stt.prompt = glossary_prompt(getattr(workspace, "settings", None))
 
             # The audio lives in object storage; the API and worker do not share a filesystem.
             fd, file_path = tempfile.mkstemp(prefix="mm-audio-", suffix=os.path.splitext(object_key)[1] or ".wav")

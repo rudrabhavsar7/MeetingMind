@@ -26,6 +26,9 @@ class STTModelConfig:
 
 
 class STTService:
+    # Words to expect (app/services/glossary.py). None: no prompt.
+    prompt: str | None = None
+
     async def transcribe_chunk(self, meeting_id: uuid.UUID, audio_pcm: bytes, start_time: float) -> list[TranscriptSegment]:
         raise NotImplementedError
 
@@ -82,7 +85,8 @@ class FasterWhisperSTTService(STTService):
 
     async def transcribe_batch(self, meeting_id: uuid.UUID, file_path: str) -> list[TranscriptSegment]:
         model = self._get_model()
-        segments, info = model.transcribe(file_path, language=self.language, beam_size=5, vad_filter=True)
+        hint = {"initial_prompt": self.prompt} if self.prompt else {}
+        segments, info = model.transcribe(file_path, language=self.language, beam_size=5, vad_filter=True, **hint)
         results: list[TranscriptSegment] = []
         for idx, seg in enumerate(segments):
             results.append(
@@ -173,6 +177,8 @@ class HostedSTTService(STTService):
         form = {"model": self.model, "response_format": "verbose_json", "temperature": "0"}
         if self.language:
             form["language"] = self.language
+        if self.prompt:
+            form["prompt"] = self.prompt
         response = await post(
             client,
             f"{self.base_url}/audio/transcriptions",
