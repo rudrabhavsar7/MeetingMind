@@ -10,6 +10,7 @@ from app.api.v1.auth import get_current_user
 from app.core.security import generate_opaque_token, hash_opaque_token
 from app.db.session import get_db_session
 from app.models.auth import ExtensionSession
+from app.models.enums import WorkspaceRole
 from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMembership
 from app.schemas.extension import (
@@ -49,6 +50,8 @@ async def connect_extension(
     membership = await _find_membership(session, current_user.id, payload.workspace_id)
     if not membership:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is not a member of the workspace")
+    if membership.role == WorkspaceRole.VIEWER:  # an extension session exists to capture
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
 
     workspace = await session.get(Workspace, payload.workspace_id)
     if not workspace:

@@ -77,3 +77,8 @@ async def require_workspace_member(
             detail="Not a member of this workspace",
         )
     return membership
+
+
+# Roles for changing things (02-engineering/authorization.md). Viewers only read and ask.
+require_member = require_workspace_role(WorkspaceRole.MEMBER)
+require_admin = require_workspace_role(WorkspaceRole.ADMIN)

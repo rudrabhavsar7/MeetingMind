@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.demo_limit import demo_meeting_limit
-from app.api.dependencies import require_workspace_member
-from app.api.extension_auth import require_member_or_extension
+from app.api.dependencies import require_admin, require_member, require_workspace_member
+from app.api.extension_auth import require_contributor_or_extension
 from app.api.v1.meeting_actions import router as meeting_actions_router
 from app.api.v1.transcript import router as transcript_router
 from app.core.config import Settings, get_settings
@@ -138,7 +138,7 @@ async def get_meeting_detail(
 async def delete_meeting(
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_admin)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
 ) -> Response:
     deleted = await meeting_service.soft_delete_meeting(meeting_id, workspace_id)
@@ -295,12 +295,12 @@ async def export_markdown(
     "/import/presigned-url",
     response_model=PresignedUrlEnvelope,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(demo_meeting_limit(require_workspace_member))],
+    dependencies=[Depends(demo_meeting_limit(require_member))],
 )
 async def generate_presigned_url(
     workspace_id: uuid.UUID,
     payload: PresignedUrlRequest,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_member)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
     storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> PresignedUrlEnvelope:
@@ -347,7 +347,7 @@ async def generate_presigned_url(
 async def import_complete(
     workspace_id: uuid.UUID,
     payload: ImportCompleteRequest,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_member)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
     storage_service: Annotated[StorageService, Depends(get_storage_service)],
 ) -> ImportCompleteEnvelope:
@@ -410,13 +410,13 @@ def _stream_url(request: Request, settings: Settings, workspace_id: uuid.UUID, m
     "/live",
     response_model=LiveMeetingEnvelope,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(demo_meeting_limit(require_member_or_extension))],
+    dependencies=[Depends(demo_meeting_limit(require_contributor_or_extension))],
 )
 async def create_live_meeting(
     request: Request,
     workspace_id: uuid.UUID,
     payload: LiveMeetingCreate,
-    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
+    membership: Annotated[WorkspaceMembership, Depends(require_contributor_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
     tokens: Annotated[StreamTokenService, Depends(get_stream_token_service)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -462,7 +462,7 @@ async def refresh_stream_token(
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
     payload: StreamTokenRefreshRequest,
-    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
+    membership: Annotated[WorkspaceMembership, Depends(require_contributor_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
     tokens: Annotated[StreamTokenService, Depends(get_stream_token_service)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -490,7 +490,7 @@ async def end_meeting(
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
     payload: EndMeetingRequest,
-    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
+    membership: Annotated[WorkspaceMembership, Depends(require_contributor_or_extension)],
     meeting_service: Annotated[MeetingService, Depends(get_meeting_service)],
 ) -> EndMeetingEnvelope:
     """Finalize a live meeting and queue processing. Idempotent: a repeat call queues nothing."""

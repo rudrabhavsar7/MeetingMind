@@ -22,6 +22,7 @@ from app.core.config import Settings, get_settings
 from app.core.security import hash_opaque_token
 from app.db.session import get_db_session
 from app.models.auth import ExtensionSession
+from app.models.enums import WorkspaceRole
 from app.models.user import User
 from app.models.workspace import WorkspaceMembership
 from app.services.auth import AuthService, InvalidAccessTokenError
@@ -78,4 +79,13 @@ async def require_member_or_extension(
     membership = result.scalar_one_or_none()
     if membership is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this workspace")
+    return membership
+
+
+async def require_contributor_or_extension(
+    membership: Annotated[WorkspaceMembership, Depends(require_member_or_extension)],
+) -> WorkspaceMembership:
+    """Capturing needs the member role or higher, whichever way the caller signed in."""
+    if membership.role == WorkspaceRole.VIEWER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     return membership
