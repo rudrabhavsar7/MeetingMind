@@ -93,6 +93,8 @@ async def test_the_answer_cites_sources_by_number_not_by_chunk_id(monkeypatch: p
         ("Yes [chunk {a}, chunk {b}].", "Yes [1][2]."),
         ("Yes, chunk {a} says so.", "Yes, [1] says so."),
         ("Yes [{B}].", "Yes [2]."),
+        ("Design 12 [{a}], as voted [{b}].", "Design 12 [1], as voted [2]."),
+        ("Yes [00000000-0000-0000-0000-000000000000].", "Yes."),
         ("Yes \u30101\u2020source\u3011.", "Yes [1]."),
         ("Yes (chunk 00000000-0000-0000-0000-000000000000).", "Yes."),
         ("Nothing to change:  two spaces (), [1].", "Nothing to change:  two spaces (), [1]."),
