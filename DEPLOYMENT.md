@@ -70,7 +70,8 @@ so set it again after each restart.
 | `MEETINGMIND_LLM_CHAT_MODEL` | `openai/gpt-oss-120b` | Model for Ask AI |
 | `MEETINGMIND_DEMO_HTTP_PORT` | 8088 | Local port |
 
-Recordings are kept for playback (the demo workspace has a 30 day retention period).
+Recordings are kept for playback until you delete the demo's data. (The workspace's retention period only
+switches keeping on: nothing expires recordings yet.)
 
 ### Stop
 
