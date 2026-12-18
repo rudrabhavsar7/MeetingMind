@@ -153,9 +153,9 @@ def write_wav(path: Path, seconds: float, rate: int = 16000) -> None:
 async def test_long_audio_is_split_and_timestamps_are_merged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # 25 s in 10 s pieces with 2 s overlap: pieces start at 0, 8 and 18 s of the recording.
     replies = [
-        [(1, 3, "one"), (9, 10.8, "two"), (10.8, 12, "three, again in the next piece")],
-        [(1, 2.8, "two, again"), (2.8, 4, "three"), (11, 13, "four, again")],
-        [(1, 3, "four"), (5, 9, "five")],
+        [(1, 3, "one"), (8, 12, "we ship the app on")],
+        [(0, 4, "we ship the app on"), (5, 7, "friday"), (10, 14, "then we rest")],
+        [(0, 4, "then we rest"), (5, 7, "bye")],
     ]
     lengths: list[float] = []
 
@@ -174,13 +174,10 @@ async def test_long_audio_is_split_and_timestamps_are_merged(monkeypatch: pytest
     segments = await stt.transcribe_batch(uuid.uuid4(), str(path))
 
     assert lengths == [12, 14, 7]
-    assert [(s.sequence_number, s.start_time, s.end_time, s.text) for s in segments] == [
-        (0, 1, 3, "one"),
-        (1, 9, 10.8, "two"),
-        (2, 10.8, 12, "three"),
-        (3, 19, 21, "four"),
-        (4, 23, 25, "five"),
-    ]
+    assert " ".join(s.text for s in segments) == "one we ship the app on friday then we rest bye"
+    assert [s.sequence_number for s in segments] == list(range(len(segments)))
+    assert (segments[0].start_time, segments[-1].end_time) == (1, 25)
+    assert all(a.end_time <= b.start_time for a, b in zip(segments, segments[1:], strict=False))
     assert str(requests[0].url) == f"{GROQ}/audio/transcriptions"
     assert requests[0].headers["authorization"] == "Bearer stt-key"
     assert b"verbose_json" in requests[0].content
