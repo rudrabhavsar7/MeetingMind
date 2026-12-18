@@ -29,16 +29,21 @@ COPY pyproject.toml poetry.lock ./
 # PyTorch wheel flavour. "cpu" (default) keeps the image small and runs anywhere; use a CUDA tag such as
 # "cu126" for GPU hosts:  docker build --build-arg TORCH_VARIANT=cu126 ...
 ARG TORCH_VARIANT=cpu
+# false builds the slim image: no PyTorch, faster-whisper or pyannote, so speech-to-text must be hosted.
+ARG LOCAL_AI=true
 
 # Export locked deps, then install the torch stack separately from the PyTorch wheel index so the
 # default image does not pull ~GBs of CUDA libraries (nvidia-*, triton) from PyPI.
-RUN poetry export --without dev --format requirements.txt --without-hashes --output requirements.txt && \
-    grep -iE '^(torch|torchaudio)==' requirements.txt > requirements-torch.txt && \
-    grep -viE '^(torch|torchaudio|nvidia-|triton)' requirements.txt > requirements-base.txt && \
+RUN groups=""; [ "$LOCAL_AI" != "true" ] || groups="--with local-ai"; \
+    poetry export $groups --format requirements.txt --without-hashes --output requirements.txt && \
     python -m venv /opt/venv && \
-    /opt/venv/bin/pip install --no-cache-dir -r requirements-torch.txt \
-        --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" \
-        --extra-index-url https://pypi.org/simple && \
+    if [ "$LOCAL_AI" = "true" ]; then \
+        grep -iE '^(torch|torchaudio)==' requirements.txt > requirements-torch.txt && \
+        /opt/venv/bin/pip install --no-cache-dir -r requirements-torch.txt \
+            --index-url "https://download.pytorch.org/whl/${TORCH_VARIANT}" \
+            --extra-index-url https://pypi.org/simple; \
+    fi && \
+    grep -viE '^(torch|torchaudio|nvidia-|triton)' requirements.txt > requirements-base.txt && \
     /opt/venv/bin/pip install --no-cache-dir -r requirements-base.txt
 
 # ---- Stage 2: runtime image ----------------------------------------------
