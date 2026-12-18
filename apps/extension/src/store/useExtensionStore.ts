@@ -33,7 +33,7 @@ interface ExtensionStore {
 
 export const useExtensionStore = create<ExtensionStore>((set) => ({
   state: 'disconnected', // Default to disconnected initially
-  workspaceName: 'Engineering Workspace',
+  workspaceName: '',
   workspaceId: null,
   meetingTitle: null,
   elapsedSeconds: 0,

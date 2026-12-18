@@ -272,9 +272,13 @@ export default function App() {
       authenticated: boolean;
       token?: string;
       workspaceId?: string;
+      workspaceName?: string;
       extensionDeviceId?: string;
       apiBaseUrl?: string;
     }>({ type: 'GET_AUTH_STATUS' });
+    // Whatever was shown belonged to the previous server.
+    setWorkspaceName(auth?.authenticated ? (auth.workspaceName ?? '') : '');
+    if (!auth?.authenticated) setState('disconnected');
     setPresenceSession(
       auth?.authenticated && auth.token && auth.workspaceId && auth.extensionDeviceId && auth.apiBaseUrl
         ? {
@@ -298,7 +302,7 @@ export default function App() {
             <h1 className="font-semibold text-sm leading-tight">MeetingMind</h1>
             <p className="text-xs text-muted-foreground flex items-center gap-1">
               <span className={`w-1.5 h-1.5 rounded-full ${state === 'disconnected' ? 'bg-destructive' : 'bg-green-500'}`} />
-              {workspaceName}
+              {state === 'disconnected' || !workspaceName ? 'Not connected' : workspaceName}
             </p>
           </div>
         </div>
