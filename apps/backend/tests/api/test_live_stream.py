@@ -14,7 +14,7 @@ from app.api.extension_auth import require_member_or_extension
 from app.api.v1.meetings import get_meeting_service
 from app.core.config import Settings, get_settings
 from app.main import create_app
-from app.models.enums import MeetingStatus
+from app.models.enums import MeetingStatus, WorkspaceRole
 from app.services.live_audio import BYTES_PER_MS, HEADER, parse_frame, part_key
 from app.services.storage import StorageError
 from app.services.stream_tokens import InMemoryTokenStore, StreamTokenService, get_stream_token_service
@@ -200,7 +200,9 @@ def end_client(status: MeetingStatus) -> tuple[TestClient, FakeMeetingService]:
     service = FakeMeetingService(status)
     app = create_app()
     app.dependency_overrides[get_meeting_service] = lambda: service
-    app.dependency_overrides[require_member_or_extension] = lambda: SimpleNamespace(user_id=USER_ID, workspace_id=WS_ID)
+    app.dependency_overrides[require_member_or_extension] = lambda: SimpleNamespace(
+        user_id=USER_ID, workspace_id=WS_ID, role=WorkspaceRole.MEMBER
+    )
     return TestClient(app), service
 
 

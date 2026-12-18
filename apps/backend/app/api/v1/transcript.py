@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_workspace_member
+from app.api.dependencies import require_member, require_workspace_member
 from app.db.session import get_db_session
 from app.models.meeting import TranscriptSegment
 from app.models.workspace import WorkspaceMembership
@@ -80,7 +80,7 @@ async def rename_speaker(
     workspace_id: uuid.UUID,
     meeting_id: uuid.UUID,
     speaker_label: str,
-    membership: Annotated[WorkspaceMembership, Depends(require_workspace_member)],
+    membership: Annotated[WorkspaceMembership, Depends(require_member)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
     body: SpeakerRenameRequest,
 ) -> dict[str, str]:
