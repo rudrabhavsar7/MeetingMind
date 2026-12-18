@@ -26,7 +26,6 @@ class MeetingRepository(Protocol):
         limit: int = 50,
     ) -> tuple[list[Meeting], datetime | None]: ...
     async def get_meeting_detail(self, meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> Meeting | None: ...
-    async def soft_delete_meeting(self, meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> bool: ...
     async def get_participant_count(self, meeting_id: uuid.UUID) -> int: ...
     async def get_summary_preview(self, meeting_id: uuid.UUID) -> str | None: ...
 
@@ -83,14 +82,6 @@ class SqlAlchemyMeetingRepository:
             select(Meeting).where(Meeting.id == meeting_id, Meeting.workspace_id == workspace_id, Meeting.deleted_at.is_(None))
         )
         return result.scalar_one_or_none()
-
-    async def soft_delete_meeting(self, meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
-        meeting = await self.get_meeting_detail(meeting_id, workspace_id)
-        if not meeting:
-            return False
-        meeting.deleted_at = datetime.now(UTC)
-        await self._session.commit()
-        return True
 
     async def get_participant_count(self, meeting_id: uuid.UUID) -> int:
         from app.models.meeting import MeetingParticipant
@@ -164,9 +155,6 @@ class MeetingService:
 
     async def get_meeting_detail(self, meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> Meeting | None:
         return await self._repository.get_meeting_detail(meeting_id, workspace_id)
-
-    async def soft_delete_meeting(self, meeting_id: uuid.UUID, workspace_id: uuid.UUID) -> bool:
-        return await self._repository.soft_delete_meeting(meeting_id, workspace_id)
 
     async def get_participant_count(self, meeting_id: uuid.UUID) -> int:
         return await self._repository.get_participant_count(meeting_id)

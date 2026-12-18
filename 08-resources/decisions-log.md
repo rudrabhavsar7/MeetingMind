@@ -297,3 +297,16 @@ This document records all significant architectural decisions made during the de
   * *Positive:* The default deployment is unchanged.
   * *Negative:* Demo audio and transcripts leave the machine (Groq), and traffic passes through Cloudflare. Only synthetic or public recordings belong in the demo.
   * *Negative:* A quick tunnel's address changes on each start and has no uptime promise; the demo is up only while the laptop is.
+
+## ADR 019: Deleting a Meeting Erases It
+
+* **Status:** Accepted (2026-12-18)
+* **Context:** Deleting a meeting only set `deleted_at`. Its transcript, embeddings and audio stayed on the
+  server, and nothing enforced the retention period on recordings.
+* **Decision:** `DELETE` removes the meeting's rows and stored objects at once, keeping an audit entry without
+  content. An hourly sweeper deletes recordings older than the workspace's retention period and erases
+  meetings hidden by the old behaviour. The sweeper is in dry-run until `MEETINGMIND_PURGE_MODE=on`.
+  This replaces the soft-delete window for meetings in the data dictionary.
+* **Consequences:**
+  * *Positive:* "Delete" means what users expect.
+  * *Negative:* No undo; recovery needs a database and object-storage backup.

@@ -39,8 +39,8 @@ const SECTIONS: { title: string; points: string[] }[] = [
   {
     title: "Keeping and deleting",
     points: [
-      "Kept audio does not expire automatically yet.",
-      "Deleting a meeting removes it from the application, but its transcript and audio stay on the server until the operator erases them.",
+      "Kept audio is deleted once it is older than the workspace's retention period, if the operator has turned the retention sweeper on. It is off until then.",
+      "Deleting a meeting permanently erases its transcript, notes, search index and audio from this server. A record that someone deleted a meeting, without its contents, is kept. Backups the operator made are not changed.",
       "To have your account or a meeting erased completely, ask the operator.",
     ],
   },

@@ -14,6 +14,8 @@ EXPECTED_TASKS = {
     "app.tasks.embedding.build_embeddings",
     "app.tasks.retention.purge_live_audio",
     "app.tasks.sweeper.sweep_pipeline",
+    "app.tasks.purge.purge_expired",
+    "app.tasks.purge.purge_leftovers",
 }
 
 
@@ -36,6 +38,7 @@ def test_every_task_module_is_listed() -> None:
         "app.tasks.ping",
         "app.tasks.retention",
         "app.tasks.sweeper",
+        "app.tasks.purge",
     } == set(TASK_MODULES)
 
 

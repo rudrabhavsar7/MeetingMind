@@ -168,6 +168,22 @@ describe("meeting detail page", () => {
     expect(notFound).toEqual([]);
   });
 
+  it("warns that deleting is permanent and says why a delete was refused", async () => {
+    apiClient.defaults.adapter = async (config) => {
+      if (config.method !== "delete") return fakeAdapter(config);
+      const response = { config, headers: {}, statusText: "", request: {}, status: 409 };
+      const data = { detail: "This meeting is still recording. Stop the capture, then delete it." };
+      throw new AxiosError("Conflict", "409", config, {}, { ...response, data });
+    };
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete meeting" }));
+    expect(screen.getByText(/search index and recording. It cannot be undone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(await screen.findByText(/still recording. Stop the capture/)).toBeInTheDocument();
+  });
+
   it("says why a silent meeting failed", async () => {
     const key = `get ${BASE}`;
     const saved = responses[key];

@@ -94,7 +94,8 @@ v1 exposes one default workspace per deployment while retaining workspace-scoped
 * `WS /workspaces/{wid}/meetings/{id}/stream` -> WebSocket connection for extension or standalone live audio streaming and real-time STT/extraction events.
 * `POST /workspaces/{wid}/meetings/import/presigned-url` -> Generate a presigned upload URL for recording import fallback.
 * `POST /workspaces/{wid}/meetings/import-complete` -> Confirm imported recording upload and trigger batch processing.
-* `DELETE /workspaces/{wid}/meetings/{id}` -> Soft delete.
+* `DELETE /workspaces/{wid}/meetings/{id}` -> Permanently delete the meeting, its embeddings and stored audio
+  (owner or admin; `409` while it is recording).
 
 ### 4.5 Meeting Data (`/workspaces/{workspace_id}/meetings/{meeting_id}/*`)
 Nested resources of a specific meeting. They are workspace-scoped like every other meeting route: the backend checks the caller's membership and that the meeting belongs to the workspace. There are no flat `/meetings/{id}` routes.
