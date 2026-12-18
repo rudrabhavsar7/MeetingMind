@@ -410,3 +410,19 @@ both merges ran on those saved responses, so only the merge differs.
 | Segments out of start-time order | 0 | 0 |
 
 The API times segments, not words, so the times of a segment split at a cut are estimated from word lengths.
+
+## Public demo address: printed before it worked
+
+2026-12-18, one laptop on a home network, Cloudflare quick tunnels.
+
+Before: `make demo-up` printed the address as soon as cloudflared logged it, about 0.8 s before the tunnel
+registered, with no further check. For one such address,
+`curl -s -H 'accept: application/dns-json' 'https://1.1.1.1/dns-query?name=<name>&type=A'` still answered
+`"Status":3` (no such name) 3 min 13 s after registration and `"Status":0` at 4 min 18 s. For another,
+six such queries 5 s apart alternated between 3 and 0.
+
+After: the address is printed only when it has kept working for 60 s. Two `make demo-down && make demo-up`
+runs on the final code took 668 s and 403 s (bash `$SECONDS` around `make demo-up`, images cached), mostly
+waiting for names to be published; the first replaced one tunnel. After each, six queries 3 s apart all
+answered `"Status":0`, and `/nginx-health`, `/login` and `/api/v1/health` returned 200 through the tunnel.
+Two earlier runs on the first version of the fix took 594 s and 496 s.
