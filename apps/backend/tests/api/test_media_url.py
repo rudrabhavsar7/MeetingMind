@@ -38,6 +38,9 @@ class FakeStorage:
     async def object_exists(self, object_key: str) -> bool:
         return object_key in self.existing
 
+    async def list_object_keys(self, prefix: str) -> list[str]:
+        return sorted(key for key in self.existing if key.startswith(prefix))
+
     async def generate_presigned_get_url(self, object_key: str) -> str:
         return f"signed:{object_key}"
 
@@ -73,3 +76,12 @@ async def test_meeting_without_audio_is_404() -> None:
         await call_media_url(set(), uuid.uuid4(), uuid.uuid4())
 
     assert error.value.status_code == 404
+
+
+async def test_imported_meeting_uses_the_uploaded_file() -> None:
+    workspace_id, meeting_id = uuid.uuid4(), uuid.uuid4()
+    key = f"workspaces/{workspace_id}/meetings/{meeting_id}/imports/call.mp3"
+
+    result = await call_media_url({key}, workspace_id, meeting_id)
+
+    assert result["media_url"] == f"signed:{key}"
