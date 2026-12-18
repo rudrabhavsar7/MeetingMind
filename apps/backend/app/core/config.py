@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 7
+    # Failed sign-ins allowed per account and per address in the window (0 turns the limit off).
+    login_attempt_limit: int = Field(default=5, ge=0)
+    login_attempt_window_seconds: int = Field(default=900, ge=1)
     refresh_cookie_name: str = "refresh_token"
     frontend_url: str = "http://localhost:3000"
     password_reset_notifier: Literal["disabled", "smtp"] = "disabled"

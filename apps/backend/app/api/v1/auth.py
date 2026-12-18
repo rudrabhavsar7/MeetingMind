@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.demo_guard import forbid_demo_viewer_writes
+from app.api.login_limit import count_login_attempt, forgive_login_attempt
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
 from app.models import User
@@ -228,10 +229,12 @@ async def change_password(
 @router.post("/login", response_model=AuthTokenEnvelope)
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthTokenEnvelope:
+    await count_login_attempt(settings, request, payload.email)
     try:
         session = await auth_service.login(email=payload.email, password=payload.password)
     except InvalidCredentialsError as exc:
@@ -240,6 +243,7 @@ async def login(
             detail="Invalid email or password",
         ) from exc
 
+    await forgive_login_attempt(settings, request, payload.email)
     _set_refresh_cookie(response, settings, session.refresh_token)
     return AuthTokenEnvelope(data=_auth_response(session.user, session.access_token))
 
