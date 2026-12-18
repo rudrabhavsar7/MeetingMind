@@ -136,6 +136,26 @@ arriving together can exceed it by one.
 pointed Ollama somewhere else, set `MEETINGMIND_EMBEDDING_BASE_URL` too. An `openai` provider that
 relied on the built-in api.openai.com address must now set its `BASE_URL`.
 
+## Demo images
+
+`docker-compose.demo.yml` on top of the base file runs the opt-in demo: the slim backend image, speech-to-text
+and LLM on Groq, embeddings local, diarization off, at most 20 meetings and 60 Ask AI questions a day, and
+Ask AI on `openai/gpt-oss-120b`. It needs `MEETINGMIND_STT_API_KEY` and `MEETINGMIND_LLM_API_KEY`; provider
+settings in `.env` are ignored.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build --wait
+```
+
+The slim image (`--build-arg LOCAL_AI=false`) has no local speech-to-text and refuses to start with
+`MEETINGMIND_STT_PROVIDER=local`. The demo frontend is built with an empty API address, so one image works
+behind any hostname.
+
+`.github/workflows/demo-images.yml` builds both demo images on native amd64 and arm64 runners for every pull
+request that touches the apps, and on `main` publishes `ghcr.io/<owner>/meetingmind-demo-api:<commit SHA>`
+and `...-demo-web:<commit SHA>`. To run published images, set `MEETINGMIND_DEMO_API_IMAGE` and
+`MEETINGMIND_DEMO_WEB_IMAGE` and use `up -d --no-build`. Sizes and memory: [IMPROVEMENTS.md](IMPROVEMENTS.md).
+
 ## Model downloads
 
 `ollama-init` runs `scripts/ollama-init.sh`, which pulls only the models that `ollama list` does not show,

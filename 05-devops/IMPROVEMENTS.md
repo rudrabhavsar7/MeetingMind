@@ -214,6 +214,38 @@ One run each on a CPU-only Docker Compose stack. Setup and reproduction commands
 | Capture abandoned | `recording` for good | ended after the idle timeout (188 s measured at 120 s) |
 | Silent recording | not measured | `failed`, `EMPTY_TRANSCRIPT`, 2 s after `/end`; no invented summary |
 
+## Slim demo image and stack memory (2026-12-18)
+
+The demo uses hosted speech-to-text and LLM, so its backend image leaves out PyTorch, faster-whisper and
+pyannote (`--build-arg LOCAL_AI=false`). amd64, classic builder, `docker image inspect --format '{{.Size}}'`.
+
+| Backend image | Full (`LOCAL_AI=true`) | Slim |
+|---|---|---|
+| Size | 3,328,256,540 B (**3.33 GB**) | 1,143,999,304 B (**1.14 GB**), −65.6 % |
+
+In the slim image, `ffmpeg` and `curl` with their libraries are one 461 MB layer and the Python environment
+is 250 MB (`docker history`).
+
+**Memory of the whole stack.** Sum over all containers of cgroup `memory.current` minus `inactive_file` (what
+`docker stats` shows), sampled 5 times a second. Fresh stack, 120 s to settle, 60 s idle, then the 208 s
+scripted meeting streamed in real time through `e2e_live_capture.py` (which also asks one question). One run
+each, x86-64; arm64 memory is not measured. The operating system and Docker daemon are not included.
+
+| | Demo (slim, Groq) | Local AI (full image, Whisper + `llama3.2:1b`) |
+|---|---|---|
+| Idle, mean / peak | 736 / 773 MiB | 864 / 906 MiB |
+| Processing, peak | **1575 MiB** | 4464 MiB |
+| `ollama` at the peak | 605 MiB (embeddings) | 3113 MiB |
+| `worker`, own peak | 264 MiB | 932 MiB |
+| `api`, own peak | 334 MiB | 428 MiB |
+| `/end` to completed | 8.8 s | 121.8 s (includes the Whisper download) |
+
+The demo stack is under the 4 GB target with room to spare; the local-AI stack is not. No container
+restarted or was OOM killed.
+
+**Disk.** `ollama/ollama:0.5.4` is 4,915,688,464 B (4.92 GB), more than all the other demo images together,
+and the demo uses it only for embeddings.
+
 ## Local AI baseline on a scripted meeting (2026-12-17)
 
 The reference for comparing hosted providers. Audio: [meeting-script.md](../06-testing/meeting-script.md),
