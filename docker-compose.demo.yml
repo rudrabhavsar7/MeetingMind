@@ -1,10 +1,11 @@
 # Demo mode: slim images, speech-to-text and LLM on Groq, embeddings local. OPT-IN: meeting audio,
 # transcripts and Ask AI questions are sent to Groq. Use only synthetic or public recordings.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build --wait
+#   make demo-up      # creates .env.demo, starts everything, opens the tunnel and prints the URL
+#   make demo-down
 #
-# Needs MEETINGMIND_STT_API_KEY and MEETINGMIND_LLM_API_KEY (.env or --env-file). Provider settings in
-# .env are ignored here, so a local-AI .env can be used unchanged.
+# Needs MEETINGMIND_STT_API_KEY and MEETINGMIND_LLM_API_KEY in .env.demo. It runs as its own Compose
+# project, so it never shares data with a `make up` stack. See DEPLOYMENT.md.
 
 x-demo-env: &demo-env
   MEETINGMIND_STT_PROVIDER: openai
@@ -21,6 +22,10 @@ x-demo-env: &demo-env
   MEETINGMIND_DIARIZATION_ENABLED: "false"
   MEETINGMIND_DEMO_DAILY_MEETING_LIMIT: ${MEETINGMIND_DEMO_DAILY_MEETING_LIMIT:-20}
   MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT: ${MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT:-60}
+  MEETINGMIND_DEMO_NOTICE: "Demo mode: audio is sent to an external AI provider (Groq)"
+  MEETINGMIND_DEMO_VIEWER_EMAIL: ${MEETINGMIND_DEMO_VIEWER_EMAIL:-viewer@meetingmind.local}
+  MEETINGMIND_SEED_WORKSPACE_NAME: ${MEETINGMIND_SEED_WORKSPACE_NAME:-MeetingMind Demo}
+  MEETINGMIND_SEED_SAMPLE_MEETING: ${MEETINGMIND_SEED_SAMPLE_MEETING:-true}
 
 x-demo-backend: &demo-backend
   image: ${MEETINGMIND_DEMO_API_IMAGE:-meetingmind-demo-api:local}
@@ -35,7 +40,34 @@ services:
   worker: *demo-backend
   beat: *demo-backend
   migrate: *demo-backend
-  seed: *demo-backend
+  seed:
+    <<: *demo-backend
+    environment:
+      <<: *demo-env
+      MEETINGMIND_DEMO_VIEWER_PASSWORD: ${MEETINGMIND_DEMO_VIEWER_PASSWORD:?Set MEETINGMIND_DEMO_VIEWER_PASSWORD (make demo-up generates it)}
+
+  nginx:
+    # Loopback only: visitors come through the tunnel.
+    ports: !override
+      - "127.0.0.1:${MEETINGMIND_DEMO_HTTP_PORT:-8088}:80"
+    volumes:
+      - ./nginx/demo/zones.conf:/etc/nginx/conf.d/00-demo.conf:ro
+      - ./nginx/demo/server.inc:/etc/nginx/demo/server.inc:ro
+      - ./nginx/demo/api.inc:/etc/nginx/demo/api.inc:ro
+    networks: [meetingmind, edge]
+
+  # Cloudflare Tunnel. It is on a network with nginx only, so it cannot reach any other service.
+  # Default: a quick tunnel (no account, a new random URL each time it starts).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    command: ${MEETINGMIND_DEMO_TUNNEL_COMMAND:-tunnel --no-autoupdate --url http://nginx:80}
+    environment:
+      TUNNEL_TOKEN: ${MEETINGMIND_DEMO_TUNNEL_TOKEN:-}
+    depends_on:
+      nginx:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [edge]
 
   frontend:
     image: ${MEETINGMIND_DEMO_WEB_IMAGE:-meetingmind-demo-web:local}
@@ -48,3 +80,7 @@ services:
   ollama-init:
     environment:
       LLM_PROVIDER: openai # only the embedding model is downloaded
+
+networks:
+  edge:
+    driver: bridge

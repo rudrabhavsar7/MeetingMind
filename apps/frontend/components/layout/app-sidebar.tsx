@@ -36,7 +36,7 @@ export function AppSidebar() {
   const { user, logout } = useAuthStore();
 
   return (
-    <aside className="flex h-screen w-60 flex-col border-r border-border bg-sidebar">
+    <aside className="flex h-full w-60 flex-col border-r border-border bg-sidebar">
       {/* Logo */}
       <div className="flex h-14 items-center gap-2.5 border-b border-border px-4">
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary">

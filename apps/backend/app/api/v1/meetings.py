@@ -44,7 +44,7 @@ from app.schemas.meeting import (
     StreamTokenRefreshRequest,
     StreamTokenRefreshResponse,
 )
-from app.services.live_audio import FrameError, LiveAudioWriter, import_prefix, parse_frame
+from app.services.live_audio import FrameError, LiveAudioWriter, assembled_key, import_prefix, parse_frame
 from app.services.meeting import MeetingService, SqlAlchemyMeetingRepository
 from app.services.processing import awaiting_queue, queue_processing, request_processing
 from app.services.storage import StorageError, StorageService
@@ -177,10 +177,14 @@ async def get_media_url(
     if media_object:
         object_key = media_object.object_key
     else:
-        # Live capture stores its assembled audio at a fixed key and records no MediaObject row.
-        object_key = f"workspaces/{workspace_id}/meetings/{meeting.id}/live/audio.wav"
+        # Neither path records a MediaObject row: live capture stores its assembled audio at a fixed key,
+        # and an import leaves the uploaded file under the meeting's import prefix.
+        object_key = assembled_key(workspace_id, meeting.id)
         if not await storage_service.object_exists(object_key):
-            raise HTTPException(status_code=404, detail="No media found for this meeting")
+            uploads = await storage_service.list_object_keys(import_prefix(workspace_id, meeting.id))
+            if not uploads:
+                raise HTTPException(status_code=404, detail="No media found for this meeting")
+            object_key = uploads[0]
 
     media_url = await storage_service.generate_presigned_get_url(object_key)
     return {"meeting_id": str(meeting.id), "media_url": media_url}

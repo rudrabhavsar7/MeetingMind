@@ -55,3 +55,45 @@ unless it is retained. That cannot be undone, so look first:
 4. Set `MEETINGMIND_SWEEPER_DRY_RUN=false` and run `docker compose up -d worker`.
 
 Dry run only silences the sweeper. Tasks already queued in Redis still run.
+
+## Public demo
+
+Setup and what it protects: [DEPLOYMENT.md](../DEPLOYMENT.md). Commands below use:
+
+```bash
+demo() { docker compose -p meetingmind-demo "$@"; }
+```
+
+| Task | Command |
+|---|---|
+| Start, or repair after a restart | `make demo-up` (safe to repeat) |
+| Stop | `make demo-down` |
+| New viewer password (signs the old sessions out) | `make demo-rotate-password` |
+| Current address | `grep ^MEETINGMIND_PUBLIC_URL= .env.demo` |
+| Logs | `demo logs -f api worker nginx cloudflared` |
+
+A viewer who is already signed in keeps access for up to 15 minutes after a rotation (the life of an
+access token). To cut everyone off at once, `make demo-down`.
+
+### The address stopped working
+
+A quick tunnel gets a **new** address whenever `cloudflared` restarts (reboot, Docker restart, crash), and
+the API still holds the old one.
+
+1. `make demo-up`: it reads the newest address, stores it and restarts the API and worker.
+2. Send the new address to viewers and set it again in the extension.
+
+If it still fails:
+
+| Symptom | Check |
+|---|---|
+| Name does not resolve | New names take up to a minute. Try another network or `dig +short <name> @1.1.1.1`. |
+| Cloudflare error 1033 or 530 | `demo logs cloudflared`: it is not connected. Some networks block it; try a phone hotspot. |
+| 502 | `demo ps`: a service is unhealthy. `demo logs <service>`. |
+| 429 "Too many requests" | The per-visitor limit. Wait a minute. |
+| "Demo limit reached" | The daily cap. It resets at 00:00 UTC. |
+| Upload or playback fails, pages work | The stored address is stale: `make demo-up`. |
+| Meetings fail after transcription | Groq's free-tier limit or key: `demo logs worker`. |
+
+Cloudflare offers quick tunnels for testing, with no uptime promise. Do not rely on one for anything but a
+live demonstration.

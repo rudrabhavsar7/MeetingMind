@@ -22,3 +22,9 @@ async def ready(response: Response, settings: Annotated[Settings, Depends(get_se
     if not healthy:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return ReadinessResponse(status="ok" if healthy else "degraded", service="MeetingMind API", checks=checks)
+
+
+@router.get("/notice")
+async def notice(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, str]:
+    """Public: the operator's banner text (empty unless set), shown before anyone signs in."""
+    return {"notice": settings.demo_notice}

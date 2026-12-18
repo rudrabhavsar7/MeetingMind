@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Create .env from .env.example with freshly generated secrets. Never overwrites an existing .env.
+# Create .env (or the file named as the first argument) from .env.example with freshly generated secrets.
+# Never overwrites an existing file.
 # Every __GENERATE_*__ placeholder gets its own independent random value.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+target="${1:-.env}"
 
-if [ -e .env ]; then
-  echo ".env already exists; leaving it untouched."
+if [ -e "$target" ]; then
+  echo "$target already exists; leaving it untouched."
   exit 0
 fi
 command -v openssl >/dev/null || { echo "openssl is required to generate secrets" >&2; exit 1; }
@@ -26,9 +28,14 @@ while IFS= read -r line || [ -n "$line" ]; do
   printf '%s\n' "$line"
 done < .env.example > "$tmp"
 
-mv "$tmp" .env
+mv "$tmp" "$target"
 trap - EXIT
-chmod 600 .env
+chmod 600 "$target"
+
+if [ "$target" != .env ]; then
+  echo "Created $target with generated secrets (mode 600; it is gitignored)."
+  exit 0
+fi
 
 echo "Created .env with generated secrets (mode 600; it is gitignored)."
 if [ -n "$admin_password" ]; then

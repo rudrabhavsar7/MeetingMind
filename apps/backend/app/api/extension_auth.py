@@ -11,12 +11,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Path, status
+from fastapi import Depends, HTTPException, Path, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.demo_guard import forbid_demo_viewer_writes
 from app.api.v1.auth import bearer_scheme, get_auth_service
+from app.core.config import Settings, get_settings
 from app.core.security import hash_opaque_token
 from app.db.session import get_db_session
 from app.models.auth import ExtensionSession
@@ -47,6 +49,8 @@ async def require_member_or_extension(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> WorkspaceMembership:
     """Return the caller's workspace membership, authenticating by access token or extension token."""
     if credentials is None:
@@ -64,6 +68,7 @@ async def require_member_or_extension(
         if session_workspace_id != workspace_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Extension session is not valid for this workspace") from None
 
+    forbid_demo_viewer_writes(request, user, settings)
     result = await db.execute(
         select(WorkspaceMembership).where(
             WorkspaceMembership.user_id == user.id,

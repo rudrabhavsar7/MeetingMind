@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.demo_guard import forbid_demo_viewer_writes
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
 from app.models import User
@@ -286,18 +287,22 @@ async def logout(
 
 
 async def get_current_user(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing bearer token")
     try:
-        return await auth_service.get_current_user(credentials.credentials)
+        user = await auth_service.get_current_user(credentials.credentials)
     except InvalidAccessTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid bearer token",
         ) from exc
+    forbid_demo_viewer_writes(request, user, settings)
+    return user
 
 
 @router.get("/me", response_model=CurrentUserEnvelope)

@@ -144,7 +144,7 @@ Ask AI on `openai/gpt-oss-120b`. It needs `MEETINGMIND_STT_API_KEY` and `MEETING
 settings in `.env` are ignored.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build --wait
+make demo-up      # also opens a Cloudflare Tunnel; see ../DEPLOYMENT.md
 ```
 
 The slim image (`--build-arg LOCAL_AI=false`) has no local speech-to-text and refuses to start with
