@@ -36,7 +36,7 @@ To keep the key outside the repository instead, put them in another file and run
 `make demo-up` builds from your checkout, so it stops if the checkout is behind `origin/main`; run `git pull` first
 (`DEMO_ALLOW_STALE=1` overrides). It prints the commit it built from.
 
-It prints the public address, both account names and where their passwords are. Passwords are never
+It prints the public address once it has checked that it works (this has taken 7 to 11 minutes), both account names and where their passwords are. Passwords are never
 printed.
 
 | Account | Can | Password variable in `.env.demo` |
@@ -89,6 +89,7 @@ switches keeping on: nothing expires recordings yet.)
 ### Stop
 
 ```bash
+make demo-url      # the current address, checked
 make demo-down     # the data is kept
 docker compose -p meetingmind-demo down -v     # also deletes the demo's data
 ```
